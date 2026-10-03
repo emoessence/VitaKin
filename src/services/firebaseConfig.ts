@@ -1,7 +1,8 @@
 //firebaseConfig.ts
-// Import the functions you need from the SDKs you need
-import { initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import ReactNativeAsyncStorage from "@react-native-async-storage/async-storage";
+import { getApp, getApps, initializeApp } from "firebase/app";
+// @ts-ignore
+import { getAuth, getReactNativePersistence, initializeAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
 // https://firebase.google.com/docs/web/setup#available-libraries
@@ -16,7 +17,25 @@ const firebaseConfig = {
   appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+// Initialize Firebase (reuse the app on Fast Refresh)
+const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+
+/**
+ * Persist the signed-in session between app launches.
+ * AsyncStorage v2 (below). If `npx expo install` gives you v3, use instead:
+ *   import { createAsyncStorage } from "@react-native-async-storage/async-storage";
+ *   const persistence = getReactNativePersistence(createAsyncStorage("app"));
+ */
+function createAuth() {
+  try {
+    return initializeAuth(app, {
+      persistence: getReactNativePersistence(ReactNativeAsyncStorage),
+    });
+  } catch {
+    // initializeAuth throws if auth was already initialised (Fast Refresh re-runs this module).
+    return getAuth(app);
+  }
+}
+
+export const auth = createAuth();
 export const db = getFirestore(app);

@@ -1,21 +1,29 @@
 //colors.ts
 /**
- * VitaKin colour tokens (navy-blue / white palette, proposal Section 3.4.5).
+ * VitaKin colour tokens, sampled from the Figma exports (proposal Section 3.4.5).
+ * Brand values: slate navy #343D59 (buttons, splash), lavender #ACB4DB (input fields, selected rows).
  *
- * NOTE: hex values are placeholders chosen to meet WCAG 2.1 AA contrast.
- * Replace them with the exact values from the Figma file, then re-check
- * contrast (4.5:1 for normal text, 3:1 for large text and UI components).
+ * Contrast (WCAG 2.1 AA) checked for the pairs the auth screens use:
+ *   onPrimary/primary 10.7:1 · textPrimary/field 8.4:1 · placeholder/field 5.8:1
+ *   fieldBorder/background 4.5:1 (the lavender fill alone is only 2:1 against white, so inputs also get a border)
+ *   link/background 7.9:1
  *
- * Status is never conveyed by colour alone (proposal 3.4.6): always pair
- * these colours with an icon and a text label.
+ * Status is never conveyed by colour alone (proposal 3.4.6): always pair these colours with an icon and a text label.
+ * Status colours (success/warning/error) are still the earlier placeholders; replace when those screens are built.
  */
 
 export interface ColorPalette {
   // Brand / interactive
   primary: string;
   primaryPressed: string;
-  primarySoft: string; // tinted background for selected/active items
+  primarySoft: string; // tinted background for pressed/selected items
   onPrimary: string; // text/icons on top of primary
+
+  // Form fields (Figma: lavender pill inputs)
+  field: string;
+  fieldBorder: string;
+  placeholder: string;
+  link: string;
 
   // Surfaces
   background: string;
@@ -44,60 +52,70 @@ export interface ColorPalette {
 }
 
 export const lightColors: ColorPalette = {
-  primary: '#14285A',
-  primaryPressed: '#0C1B40',
-  primarySoft: '#E8ECF7',
-  onPrimary: '#FFFFFF',
+  primary: "#343D59",
+  primaryPressed: "#232A40",
+  primarySoft: "#E8ECF7",
+  onPrimary: "#FFFFFF",
 
-  background: '#FFFFFF',
-  surface: '#F5F7FC',
-  border: '#C9D1E3',
-  borderStrong: '#6B7694',
-  overlay: 'rgba(12, 27, 64, 0.55)',
-  unreadBackground: '#EEF2FC',
+  field: "#ACB4DB",
+  fieldBorder: "#6B7694",
+  placeholder: "#2F3750",
+  link: "#3A4A9F",
 
-  textPrimary: '#141B2D',
-  textSecondary: '#4A5470',
-  textDisabled: '#8A93A6',
+  background: "#FFFFFF",
+  surface: "#F5F7FC",
+  border: "#C9D1E3",
+  borderStrong: "#6B7694",
+  overlay: "rgba(35, 42, 64, 0.6)",
+  unreadBackground: "#EEF2FC",
 
-  success: '#1B7F4B',
-  successSoft: '#E4F4EA',
-  warning: '#7A4B00',
-  warningSoft: '#FFF4D6',
-  error: '#B3261E',
-  errorSoft: '#FCE8E6',
+  textPrimary: "#141B2D",
+  textSecondary: "#4A5470",
+  textDisabled: "#8A93A6",
 
-  aiBadge: '#4A3AA7',
-  aiBadgeBackground: '#ECEAFB',
+  success: "#1B7F4B",
+  successSoft: "#E4F4EA",
+  warning: "#7A4B00",
+  warningSoft: "#FFF4D6",
+  error: "#B3261E",
+  errorSoft: "#FCE8E6",
+
+  aiBadge: "#4A3AA7",
+  aiBadgeBackground: "#ECEAFB",
 };
 
 /** Used when the user turns on High Contrast in Accessibility Settings. */
 export const highContrastColors: ColorPalette = {
-  primary: '#001A66',
-  primaryPressed: '#000F40',
-  primarySoft: '#FFFFFF',
-  onPrimary: '#FFFFFF',
+  primary: "#1F2640",
+  primaryPressed: "#000F40",
+  primarySoft: "#FFFFFF",
+  onPrimary: "#FFFFFF",
 
-  background: '#FFFFFF',
-  surface: '#FFFFFF',
-  border: '#000000',
-  borderStrong: '#000000',
-  overlay: 'rgba(0, 0, 0, 0.75)',
-  unreadBackground: '#FFFFFF',
+  field: "#FFFFFF",
+  fieldBorder: "#000000",
+  placeholder: "#1A1A1A",
+  link: "#001A66",
 
-  textPrimary: '#000000',
-  textSecondary: '#1A1A1A',
-  textDisabled: '#595959',
+  background: "#FFFFFF",
+  surface: "#FFFFFF",
+  border: "#000000",
+  borderStrong: "#000000",
+  overlay: "rgba(0, 0, 0, 0.75)",
+  unreadBackground: "#FFFFFF",
 
-  success: '#005A2B',
-  successSoft: '#FFFFFF',
-  warning: '#5C3A00',
-  warningSoft: '#FFFFFF',
-  error: '#8C0000',
-  errorSoft: '#FFFFFF',
+  textPrimary: "#000000",
+  textSecondary: "#1A1A1A",
+  textDisabled: "#595959",
 
-  aiBadge: '#2E1F7A',
-  aiBadgeBackground: '#FFFFFF',
+  success: "#005A2B",
+  successSoft: "#FFFFFF",
+  warning: "#5C3A00",
+  warningSoft: "#FFFFFF",
+  error: "#8C0000",
+  errorSoft: "#FFFFFF",
+
+  aiBadge: "#2E1F7A",
+  aiBadgeBackground: "#FFFFFF",
 };
 
 export const getColors = (highContrast: boolean): ColorPalette =>
