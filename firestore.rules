@@ -67,7 +67,9 @@ service cloud.firestore {
 
     // Shared read/create/update checks for member-scoped data
     function canReadData() {
-      return canAccessMember(resource.data.familyId, resource.data.memberId);
+      return isCaregiver(resource.data.familyId)
+        || (isFamilyMember(resource.data.familyId)
+            && isOwnProfile(resource.data.memberId));
     }
     function canCreateData() {
       return canAccessMember(request.resource.data.familyId, request.resource.data.memberId);
