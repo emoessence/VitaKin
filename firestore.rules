@@ -1,0 +1,234 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // FamilyAccess doc IDs MUST be `${familyId}_${userId}` so rules can look
+    // them up directly (rules cannot run queries).
+    function accessPath(familyId) {
+      return /databases/$(database)/documents/familyAccess/$(familyId + '_' + request.auth.uid);
+    }
+
+    function isFamilyMember(familyId) {
+      return signedIn() && exists(accessPath(familyId));
+    }
+
+    function isCaregiver(familyId) {
+      return isFamilyMember(familyId)
+        && get(accessPath(familyId)).data.accessRole == 'caregiver';
+    }
+
+    function isGroupCreator(familyId) {
+      return signedIn()
+        && get(/databases/$(database)/documents/familyGroups/$(familyId)).data.createdBy == request.auth.uid;
+    }
+
+    function memberPath(memberId) {
+      return /databases/$(database)/documents/familyMembers/$(memberId);
+    }
+
+    // True if the FamilyMember profile is the signed-in user's own profile
+    function isOwnProfile(memberId) {
+      return exists(memberPath(memberId))
+        && get(memberPath(memberId)).data.get('linkedUserId', null) == request.auth.uid;
+    }
+
+    // Caregivers: any member of their family.
+    // Dependents: only their own linked profile.
+    // Also checks the member really belongs to the claimed family.
+    function canAccessMember(familyId, memberId) {
+      return isFamilyMember(familyId)
+        && exists(memberPath(memberId))
+        && get(memberPath(memberId)).data.familyId == familyId
+        && (isCaregiver(familyId) || isOwnProfile(memberId));
+    }
+
+    // familyId / memberId must never change after creation
+    function keysUnchanged() {
+      return request.resource.data.familyId == resource.data.familyId
+        && request.resource.data.memberId == resource.data.memberId;
+    }
+
+    // "Same day" in Malaysia time (UTC+8). Rules timestamps are UTC, so shift 8h.
+    function dayIndex(ts) {
+      return math.floor((ts.toMillis() + 28800000) / 86400000);
+    }
+    function isToday(ts) {
+      return dayIndex(ts) == dayIndex(request.time);
+    }
+
+    // Shared read/create/update checks for member-scoped data
+    function canReadData() {
+      return canAccessMember(resource.data.familyId, resource.data.memberId);
+    }
+    function canCreateData() {
+      return canAccessMember(request.resource.data.familyId, request.resource.data.memberId);
+    }
+    function canUpdateData() {
+      return canAccessMember(resource.data.familyId, resource.data.memberId) && keysUnchanged();
+    }
+    function canDeleteData() {
+      return canAccessMember(resource.data.familyId, resource.data.memberId);
+    }
+
+    // ------------------------------------------------------------------
+    // users/{userId} - own document only
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn() && request.auth.uid == userId
+                    && request.resource.data.userId == userId;
+      allow update: if signedIn() && request.auth.uid == userId
+                    && request.resource.data.userId == resource.data.userId;
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // familyGroups/{familyId}
+    // ------------------------------------------------------------------
+    match /familyGroups/{familyId} {
+      allow read: if isFamilyMember(familyId);
+      allow create: if signedIn()
+                    && request.resource.data.familyId == familyId
+                    && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isGroupCreator(familyId)
+                    && request.resource.data.createdBy == resource.data.createdBy;
+      allow delete: if isGroupCreator(familyId);
+    }
+
+    // ------------------------------------------------------------------
+    // familyAccess/{familyId_userId}
+    // Only the group creator can invite (create) or revoke (delete).
+    // ------------------------------------------------------------------
+    match /familyAccess/{accessId} {
+      allow read: if signedIn()
+                  && (resource.data.userId == request.auth.uid
+                      || isCaregiver(resource.data.familyId));
+
+      // Covers both bootstrapping the creator's own access doc right after
+      // creating the group, and the creator granting access to others.
+      allow create: if isGroupCreator(request.resource.data.familyId)
+                    && accessId == request.resource.data.familyId + '_' + request.resource.data.userId
+                    && request.resource.data.accessId == accessId
+                    && request.resource.data.accessRole in ['caregiver', 'dependent'];
+
+      allow update: if isGroupCreator(resource.data.familyId)
+                    && request.resource.data.familyId == resource.data.familyId
+                    && request.resource.data.userId == resource.data.userId
+                    && request.resource.data.accessRole in ['caregiver', 'dependent'];
+
+      // Creator can revoke others but not remove their own access
+      allow delete: if isGroupCreator(resource.data.familyId)
+                    && resource.data.userId != request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // familyMembers/{memberId}
+    // ------------------------------------------------------------------
+    match /familyMembers/{memberId} {
+      allow read: if isFamilyMember(resource.data.familyId)
+                  && (isCaregiver(resource.data.familyId)
+                      || resource.data.get('linkedUserId', null) == request.auth.uid);
+
+      allow create: if isCaregiver(request.resource.data.familyId)
+                    && request.resource.data.memberId == memberId;
+
+      // Caregivers: full edit. Dependents: own profile only, and cannot
+      // change family, account type or link fields.
+      allow update: if (isCaregiver(resource.data.familyId)
+                        && request.resource.data.familyId == resource.data.familyId)
+                    || (isFamilyMember(resource.data.familyId)
+                        && resource.data.get('linkedUserId', null) == request.auth.uid
+                        && !request.resource.data.diff(resource.data).affectedKeys()
+                            .hasAny(['familyId', 'linkedUserId', 'accountType', 'linkStatus', 'memberId']));
+
+      allow delete: if isCaregiver(resource.data.familyId);
+    }
+
+    // ------------------------------------------------------------------
+    // medications/{medicationId}
+    // ------------------------------------------------------------------
+    match /medications/{medicationId} {
+      allow read: if canReadData();
+
+      allow create: if canCreateData()
+                    && request.resource.data.hasDoseHistory == false;
+
+      // hasDoseHistory can go false -> true but never back
+      allow update: if canUpdateData()
+                    && !(resource.data.hasDoseHistory == true
+                         && request.resource.data.hasDoseHistory == false);
+
+      // Medications with dose history can only be stopped, not deleted
+      allow delete: if canDeleteData()
+                    && resource.data.hasDoseHistory == false;
+
+      // Dose history. Creating a log requires the parent's hasDoseHistory
+      // flag to be true after the same batched write (use a batch/transaction).
+      match /doseLogs/{logId} {
+        allow read: if canReadData();
+        allow create: if canCreateData()
+                      && request.resource.data.medicationId == medicationId
+                      && getAfter(/databases/$(database)/documents/medications/$(medicationId))
+                           .data.hasDoseHistory == true;
+        allow update: if canUpdateData();
+        allow delete: if false;
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // appointments/{appointmentId}
+    // ------------------------------------------------------------------
+    match /appointments/{appointmentId} {
+      allow read: if canReadData();
+      allow create: if canCreateData();
+      allow update: if canUpdateData();
+      allow delete: if canDeleteData();
+    }
+
+    // ------------------------------------------------------------------
+    // reminders/{reminderId}
+    // deliveryStatus is owned by Cloud Functions (Admin SDK bypasses rules)
+    // ------------------------------------------------------------------
+    match /reminders/{reminderId} {
+      allow read: if canReadData();
+      allow create: if canCreateData()
+                    && request.resource.data.deliveryStatus == 'pending';
+      allow update: if canUpdateData()
+                    && request.resource.data.deliveryStatus == resource.data.deliveryStatus;
+      allow delete: if canDeleteData();
+    }
+
+    // ------------------------------------------------------------------
+    // healthRecords/{recordId}
+    // Only same-day readings can be edited or deleted
+    // ------------------------------------------------------------------
+    match /healthRecords/{recordId} {
+      allow read: if canReadData();
+      allow create: if canCreateData();
+      allow update: if canUpdateData()
+                    && isToday(resource.data.recordedAt)
+                    && isToday(request.resource.data.recordedAt);
+      allow delete: if canDeleteData()
+                    && isToday(resource.data.recordedAt);
+    }
+
+    // ------------------------------------------------------------------
+    // familyHealthHistory/{historyId}
+    // ------------------------------------------------------------------
+    match /familyHealthHistory/{historyId} {
+      allow read: if canReadData();
+      allow create: if canCreateData();
+      allow update: if canUpdateData();
+      allow delete: if canDeleteData();
+    }
+  }
+}

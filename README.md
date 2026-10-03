@@ -1,56 +1,135 @@
-# Welcome to your Expo app 👋
+# VitaKin
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An accessible, family-centred health management mobile app for caregivers and dependents.
 
-## Get started
+VitaKin is the prototype for the Capstone Project *"Development of an Accessible Family Health Management System"* (Bachelor of Software Engineering (Hons), Sunway University). It brings medication, appointment, health monitoring and family health history management into a single app, with accessibility built in. It supports **SDG 3: Good Health and Well-Being**.
 
-1. Install dependencies
+> **Status:** Capstone Project 2 (development phase). Features are being built incrementally.
 
-   ```bash
-   npm install
-   ```
+## Features
 
-2. Start the app
+| Module | Description |
+| --- | --- |
+| User & family management | Registration and login, personal profile, family member profiles under a shared family group |
+| Medication management | Schedules and dosage, dose history, AI-assisted purpose and side-effect information |
+| Reminders & alerts | Medication and appointment reminders, missed-medication alerts to caregivers |
+| Appointment management | Appointments and vaccination schedules, AI-assisted check-up and vaccination suggestions |
+| Health monitoring | Blood pressure, heart rate and blood glucose tracking with trend charts |
+| Family health history | Record hereditary conditions (e.g. diabetes, heart disease, hypertension) |
+| Accessibility | Large text, high contrast, reduced motion, screen reader optimisation |
 
-   ```bash
-   npx expo start
-   ```
+Two user roles are supported: **Caregiver** (manages all family members' health information) and **Dependent** (views and manages their own information only).
 
-In the output, you'll find options to open the app in a
+## Tech Stack
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+- **Client:** React Native with Expo, TypeScript
+- **Backend (BaaS):** Firebase Authentication, Cloud Firestore, Cloud Functions, Firebase Cloud Messaging
+- **AI:** Generative AI API (e.g. Google Gemini) with retrieval from trusted healthcare sources
+- **Design:** Figma
+- **Testing:** Black-box testing, Postman, Firestore Rules Simulator, System Usability Scale (SUS), VoiceOver and TalkBack
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## Project Structure
 
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```
+.
+├── src/
+│   └── types/              # Firestore document interfaces
+├── firebaseConfig.ts       # Firebase initialisation (reads from .env)
+├── firebase.json           # Firebase CLI configuration
+├── firestore.rules         # Firestore Security Rules
+├── .env                    # Local secrets (NOT committed)
+└── README.md
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+> Update this tree as the project grows.
 
-### Other setup steps
+## Getting Started
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+### Prerequisites
 
-## Learn more
+- Node.js (LTS)
+- npm
+- Expo Go on a physical device (or Android Studio emulator)
+- [Firebase CLI](https://firebase.google.com/docs/cli): `npm install -g firebase-tools`
+- A Firebase project with Authentication and Cloud Firestore enabled
 
-To learn more about developing your project with Expo, look at the following resources:
+### Installation
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+```bash
+git clone <your-repo-url>
+cd <your-repo-folder>
+npm install
+```
 
-## Join the community
+### Environment Variables
 
-Join our community of developers creating universal apps.
+Create a `.env` file in the project root. Expo only exposes variables prefixed with `EXPO_PUBLIC_` to the app:
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```env
+EXPO_PUBLIC_FIREBASE_API_KEY=
+EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=
+EXPO_PUBLIC_FIREBASE_PROJECT_ID=
+EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=
+EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
+EXPO_PUBLIC_FIREBASE_APP_ID=
+```
+
+`.env` is git-ignored. Never commit secrets or service account keys.
+
+### Run the App
+
+```bash
+npx expo start
+```
+
+Scan the QR code with Expo Go, or press `a` to open the Android emulator.
+
+## Data Model
+
+Nine Firestore collections, defined as TypeScript interfaces in `src/types/`:
+
+| Collection | Purpose |
+| --- | --- |
+| `users` | Account-level info and preferences |
+| `familyGroups` | A household or caregiving unit |
+| `familyMembers` | Profiles of people whose health is managed (may have no login) |
+| `familyAccess` | Junction of user, family and role |
+| `medications` (+ `doseLogs` subcollection) | Schedules, dosage, dose history |
+| `appointments` | Appointments and vaccinations |
+| `reminders` | Medication and appointment reminders |
+| `healthRecords` | Blood pressure, heart rate and blood glucose readings |
+| `familyHealthHistory` | Hereditary conditions |
+
+## Security
+
+Access control is enforced by Firestore Security Rules (`firestore.rules`):
+
+- Caregivers can access every member of their family group; dependents only their own linked profile.
+- `familyAccess` document IDs must follow the format `{familyId}_{userId}`.
+- Only the family group creator can invite or revoke caregivers.
+- Medications with dose history can only be stopped, not deleted.
+- Health readings can only be edited or deleted on the day they were recorded (Malaysia time, UTC+8).
+- Reminder `deliveryStatus` can only be changed by Cloud Functions.
+
+Deploy rules after any change:
+
+```bash
+firebase login
+firebase deploy --only firestore:rules
+```
+
+Test rules in the Firebase Console Rules Simulator or the Emulator Suite before deploying.
+
+## Scope and Limitations
+
+- VitaKin provides general health information only. It does **not** offer medical diagnosis, treatment planning or professional medical advice.
+- No integration with hospitals, clinics, pharmacies, EHR systems, wearables or medical devices.
+- One family group per user account.
+- Emergency response, nutrition tracking and lifestyle monitoring are out of scope.
+- Security testing verifies the access-control design only. It is not a formal security audit or penetration test.
+
+## Author
+
+**Ho Jia Mei** (24005688)
+Supervisor: Professor Ts. Lee Yun Li
+School of Computing and Artificial Intelligence, Sunway University
