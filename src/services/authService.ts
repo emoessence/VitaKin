@@ -1,24 +1,27 @@
 //authService.ts
 import {
-    createUserWithEmailAndPassword,
-    User as FirebaseUser,
-    onAuthStateChanged,
-    sendPasswordResetEmail,
-    signInWithEmailAndPassword,
-    signOut,
-    Unsubscribe,
+  createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  User as FirebaseUser,
+  onAuthStateChanged,
+  reauthenticateWithCredential,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+  Unsubscribe,
+  updatePassword,
 } from "firebase/auth";
 import {
-    collection,
-    doc,
-    getDoc,
-    getDocs,
-    limit,
-    query,
-    setDoc,
-    Timestamp,
-    updateDoc,
-    where,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
 } from "firebase/firestore";
 import { FamilyAccess } from "../types/FamilyAccess";
 import { AccessibilityPreference, User } from "../types/User";
@@ -79,6 +82,24 @@ export async function logoutUser(): Promise<void> {
 /** Password reset (FR1). */
 export async function sendPasswordReset(email: string): Promise<void> {
   await sendPasswordResetEmail(auth, normaliseEmail(email));
+}
+
+/**
+ * Change password (profile settings). Firebase requires a recent login, so the
+ * current password is verified first. A wrong current password rejects with
+ * auth/wrong-password or auth/invalid-credential.
+ */
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const current = auth.currentUser;
+  if (!current || !current.email) throw new Error("Please log in again.");
+  await reauthenticateWithCredential(
+    current,
+    EmailAuthProvider.credential(current.email, currentPassword)
+  );
+  await updatePassword(current, newPassword);
 }
 
 /** Subscribe to sign-in / sign-out changes. Returns the unsubscribe function. */

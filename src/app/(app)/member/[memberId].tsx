@@ -1,0 +1,151 @@
+//src/app/(app)/member/[memberId].tsx
+import { AppText } from "@/components/AppText";
+import { Avatar } from "@/components/Avatar";
+import { Banner } from "@/components/Banner";
+import { Button } from "@/components/Button";
+import { Card } from "@/components/Card";
+import { ListRow } from "@/components/ListRow";
+import { Screen } from "@/components/Screen";
+import { useToast } from "@/components/Toast";
+import { spacing } from "@/constants";
+import { useAuth } from "@/context/AuthContext";
+import { useFocusLoad } from "@/hooks/useFocusLoad";
+import {
+  getFamilyAccessList,
+  getFamilyMember,
+  getFamilyMembers,
+} from "@/services/familyService";
+import { formatDate } from "@/utils/date";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
+
+export default function MemberDetailScreen() {
+  const router = useRouter();
+  const toast = useToast();
+  const { familyContext } = useAuth();
+  const { memberId } = useLocalSearchParams<{ memberId: string }>();
+  const family = familyContext?.family;
+  const myUserId = familyContext?.access.userId;
+  const isCaregiver = familyContext?.access.accessRole === "caregiver";
+
+  const { data, loading, error, reload } = useFocusLoad(async () => {
+    if (!family || !isCaregiver) return null;
+    const [member, accessList, members] = await Promise.all([
+      getFamilyMember(memberId),
+      getFamilyAccessList(family.familyId),
+      getFamilyMembers(family.familyId),
+    ]);
+    return member && member.familyId === family.familyId ? { member, accessList, members } : null;
+  }, [memberId, family?.familyId, isCaregiver]);
+
+  const member = data?.member;
+  const linked = member?.linkStatus === "linked" && !!member.linkedUserId;
+  const comingSoon = () => toast.show("This is coming soon.", "info");
+
+  // Who can see this member's data: their own account (if linked), then caregivers, owner first.
+  const accessRows = (() => {
+    if (!data || !family || !member) return [];
+    const nameOf = (userId: string) =>
+      data.members.find((m) => m.linkedUserId === userId)?.name ?? "Family member";
+    const rows: { key: string; name: string; subtitle: string }[] = [];
+    if (linked && member.linkedUserId) {
+      rows.push({ key: "own", name: member.name, subtitle: "Own account" });
+    }
+    data.accessList
+      .filter((a) => a.accessRole === "caregiver" && a.userId !== member.linkedUserId)
+      .sort((a, b) => {
+        if (a.userId === family.createdBy) return -1;
+        if (b.userId === family.createdBy) return 1;
+        return nameOf(a.userId).localeCompare(nameOf(b.userId));
+      })
+      .forEach((a) => {
+        const isOwner = a.userId === family.createdBy;
+        const you = a.userId === myUserId ? " (you)" : "";
+        rows.push({
+          key: a.accessId,
+          name: `${nameOf(a.userId)}${you}`,
+          subtitle: isOwner ? "Owner" : "Caregiver · Full access",
+        });
+      });
+    return rows;
+  })();
+
+  return (
+    <Screen edges={["bottom", "left", "right"]}>
+      <Stack.Screen options={{ headerShown: true, title: member?.name ?? "Profile" }} />
+
+      {!isCaregiver ? (
+        <Banner tone="error" message="Only caregivers can view family member profiles." />
+      ) : loading ? (
+        <ActivityIndicator accessibilityLabel="Loading profile" />
+      ) : error ? (
+        <>
+          <Banner tone="error" message={error} />
+          <Button label="Try again" variant="secondary" onPress={reload} />
+        </>
+      ) : !member ? (
+        <Banner tone="error" message="This profile could not be found." />
+      ) : (
+        <>
+          <View style={styles.identity}>
+            <Avatar name={member.name} size={80} photoUrl={member.photoUrl} />
+            <AppText variant="h3" header>
+              {member.name}
+            </AppText>
+            <AppText color="textSecondary">
+              {linked ? "Linked profile" : "Managed profile · no linked account"}
+            </AppText>
+            <AppText color="textSecondary">
+              Date of birth: {formatDate(member.dateOfBirth.toDate())}
+            </AppText>
+          </View>
+
+          {linked ? (
+            // A linked person edits their own details; the caregiver only sets the relationship.
+            <Button
+              label="Edit relationship"
+              variant="secondary"
+              icon="pencil"
+              onPress={() =>
+                router.push({ pathname: "/edit-relationship", params: { memberId } })
+              }
+            />
+          ) : (
+            <Button
+              label="Edit profile info"
+              variant="secondary"
+              icon="pencil"
+              onPress={() => router.push({ pathname: "/member-form", params: { memberId } })}
+            />
+          )}
+          <Button
+            label="Family health history"
+            variant="secondary"
+            icon="document-text-outline"
+            onPress={comingSoon}
+          />
+
+          <AppText variant="label" header>
+            Access
+          </AppText>
+          {accessRows.map((r) => (
+            <Card key={r.key} padded={false}>
+              <ListRow
+                label={r.name}
+                subtitle={r.subtitle}
+                leading={<Avatar name={r.name} />}
+              />
+            </Card>
+          ))}
+          <AppText variant="caption" color="textSecondary">
+            To change access, go to Manage family access.
+          </AppText>
+        </>
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  identity: { alignItems: "center", gap: spacing.xs },
+});

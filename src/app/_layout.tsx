@@ -2,6 +2,7 @@
 import { AppText } from "@/components/AppText";
 import { Button } from "@/components/Button";
 import { SplashScreen } from "@/components/SplashScreen";
+import { ToastProvider } from "@/components/Toast";
 import { spacing } from "@/constants";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { ThemeProvider, useTheme } from "@/context/ThemeContext";
@@ -11,10 +12,15 @@ import { View } from "react-native";
 
 export default function RootLayout() {
   // AuthProvider sits outside ThemeProvider: the theme reads the user's accessibility preferences.
+  // ToastProvider sits inside ThemeProvider (it uses the theme) and outside the navigator
+  // so a toast survives router.back().
   return (
     <AuthProvider>
       <ThemeProvider>
-        <RootNavigator />
+        <ToastProvider>
+          <RootNavigator />
+        </ToastProvider>
+        {/* <RootNavigator /> */}
       </ThemeProvider>
     </AuthProvider>
   );
@@ -23,6 +29,9 @@ export default function RootLayout() {
 function RootNavigator() {
   const { status, needsSetup, loadError, retry, signOut } = useAuth();
   const { colors } = useTheme();
+
+  console.log("Auth status:", status);
+console.log("needsSetup:", needsSetup);
 
   if (status === "loading") return <SplashScreen />;
 
@@ -50,9 +59,6 @@ function RootNavigator() {
   const signedOut = status === "signedOut";
   const signedIn = status === "signedIn";
 
-  //console.log("Stack =", Stack);
-  //console.log("Stack.Protected =", Stack.Protected);
-
   // Route guards: logged out -> (auth), no family/own profile -> (setup), else -> (app).
   return (
     <>
@@ -71,12 +77,3 @@ function RootNavigator() {
     </>
   );
 }
-
-
-/* function RootNavigator() {
-  return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(auth)" />
-    </Stack>
-  );
-} */

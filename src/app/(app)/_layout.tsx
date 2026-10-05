@@ -1,69 +1,29 @@
-import { AppText } from "@/components/AppText";
-import { Button } from "@/components/Button";
-import { SplashScreen } from "@/components/SplashScreen";
-import { spacing } from "@/constants";
-import { AuthProvider, useAuth } from "@/context/AuthContext";
-import { ThemeProvider, useTheme } from "@/context/ThemeContext";
+//src/app/(app)/_layout.tsx
+import { useStackOptions } from "@/hooks/useStackOptions";
 import { Stack } from "expo-router";
-import { StatusBar } from "expo-status-bar";
-import { View } from "react-native";
 
-export default function RootLayout() {
-  // AuthProvider sits outside ThemeProvider: the theme reads the user's accessibility preferences.
+// Open on the tabs, not on whichever file in the group Expo Router lists first.
+export const unstable_settings = { initialRouteName: "(tabs)" };
+
+/**
+ * Stack for everything after login. The tabs hide this header (they own their UI);
+ * every other screen (profile, family-members, member-form, ...) turns the header on
+ * itself with <Stack.Screen options={{ headerShown: true, title }} />.
+ */
+export default function AppLayout() {
+  console.log("AppLayout mounted");
+
+  const options = useStackOptions();
+
+  console.log("Stack options created");
+  
   return (
-    <AuthProvider>
-      <ThemeProvider>
-        <RootNavigator />
-      </ThemeProvider>
-    </AuthProvider>
+    <Stack screenOptions={{ ...options, headerShown: false }}>
+      <Stack.Screen name="(tabs)" />
+    </Stack>
   );
 }
 
-function RootNavigator() {
-  const { status, needsSetup, loadError, retry, signOut } = useAuth();
-  const { colors } = useTheme();
-
-  if (status === "loading") return <SplashScreen />;
-
-  if (status === "error") {
-    return (
-      <View
-        style={{
-          flex: 1,
-          justifyContent: "center",
-          padding: spacing.lg,
-          gap: spacing.md,
-          backgroundColor: colors.background,
-        }}
-      >
-        <AppText variant="h2" header>
-          Something went wrong
-        </AppText>
-        <AppText color="textSecondary">{loadError}</AppText>
-        <Button label="Try again" onPress={retry} />
-        <Button label="Sign out" variant="secondary" onPress={signOut} />
-      </View>
-    );
-  }
-
-  const signedOut = status === "signedOut";
-  const signedIn = status === "signedIn";
-
-  // Route guards: logged out -> (auth), no family/own profile -> (setup), else -> (app).
-  return (
-    <>
-      <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={signedOut}>
-        <Stack.Screen name="(auth)" />
-      </Stack.Protected>
-      <Stack.Protected guard={signedIn && needsSetup}>
-        <Stack.Screen name="(setup)" />
-      </Stack.Protected>
-      <Stack.Protected guard={signedIn && !needsSetup}>
-        <Stack.Screen name="(app)" />
-      </Stack.Protected>
-      </Stack>
-    </>
-  );
-}
+/* export default function AppLayout() {
+  return <Stack screenOptions={{ headerShown: false }} />;
+} */

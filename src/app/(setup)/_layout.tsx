@@ -1,69 +1,15 @@
-import { AppText } from "@/components/AppText";
-import { Button } from "@/components/Button";
-import { SplashScreen } from "@/components/SplashScreen";
-import { spacing } from "@/constants";
-import { AuthProvider, useAuth } from "@/context/AuthContext";
-import { ThemeProvider, useTheme } from "@/context/ThemeContext";
+//src/app/(setup)/_layout.tsx
+import { useStackOptions } from "@/hooks/useStackOptions";
 import { Stack } from "expo-router";
-import { StatusBar } from "expo-status-bar";
-import { View } from "react-native";
 
-export default function RootLayout() {
-  // AuthProvider sits outside ThemeProvider: the theme reads the user's accessibility preferences.
-  return (
-    <AuthProvider>
-      <ThemeProvider>
-        <RootNavigator />
-      </ThemeProvider>
-    </AuthProvider>
-  );
+// Profile setup is a single route ("setup") that handles both steps itself.
+export const unstable_settings = { initialRouteName: "setup" };
+
+export default function SetupLayout() {
+  const options = useStackOptions();
+  return <Stack screenOptions={{ ...options, headerShown: false }} />;
 }
 
-function RootNavigator() {
-  const { status, needsSetup, loadError, retry, signOut } = useAuth();
-  const { colors } = useTheme();
-
-  if (status === "loading") return <SplashScreen />;
-
-  if (status === "error") {
-    return (
-      <View
-        style={{
-          flex: 1,
-          justifyContent: "center",
-          padding: spacing.lg,
-          gap: spacing.md,
-          backgroundColor: colors.background,
-        }}
-      >
-        <AppText variant="h2" header>
-          Something went wrong
-        </AppText>
-        <AppText color="textSecondary">{loadError}</AppText>
-        <Button label="Try again" onPress={retry} />
-        <Button label="Sign out" variant="secondary" onPress={signOut} />
-      </View>
-    );
-  }
-
-  const signedOut = status === "signedOut";
-  const signedIn = status === "signedIn";
-
-  // Route guards: logged out -> (auth), no family/own profile -> (setup), else -> (app).
-  return (
-    <>
-      <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={signedOut}>
-        <Stack.Screen name="(auth)" />
-      </Stack.Protected>
-      <Stack.Protected guard={signedIn && needsSetup}>
-        <Stack.Screen name="(setup)" />
-      </Stack.Protected>
-      <Stack.Protected guard={signedIn && !needsSetup}>
-        <Stack.Screen name="(app)" />
-      </Stack.Protected>
-      </Stack>
-    </>
-  );
-}
+/* export default function SetupLayout() {
+  return <Stack screenOptions={{ headerShown: false }} />;
+} */
