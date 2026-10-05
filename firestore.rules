@@ -66,10 +66,17 @@ service cloud.firestore {
     }
 
     // Shared read/create/update checks for member-scoped data
-    function canReadData() {
+    /*function canReadData() {
       return isCaregiver(resource.data.familyId)
         || (isFamilyMember(resource.data.familyId)
             && isOwnProfile(resource.data.memberId));
+    }*/
+    function canReadAsCaregiver() {
+      return isCaregiver(resource.data.familyId);
+    }
+    function canReadAsOwner() {
+      return isFamilyMember(resource.data.familyId)
+          && isOwnProfile(resource.data.memberId);
     }
     function canCreateData() {
       return canAccessMember(request.resource.data.familyId, request.resource.data.memberId);
@@ -159,7 +166,9 @@ service cloud.firestore {
     // medications/{medicationId}
     // ------------------------------------------------------------------
     match /medications/{medicationId} {
-      allow read: if canReadData();
+      //allow read: if canReadData();
+      allow read: if canReadAsCaregiver();
+      allow read: if canReadAsOwner();
 
       allow create: if canCreateData()
                     && request.resource.data.hasDoseHistory == false;
@@ -176,7 +185,10 @@ service cloud.firestore {
       // Dose history. Creating a log requires the parent's hasDoseHistory
       // flag to be true after the same batched write (use a batch/transaction).
       match /doseLogs/{logId} {
-        allow read: if canReadData();
+        //allow read: if canReadData();
+        allow read: if canReadAsCaregiver();
+        allow read: if canReadAsOwner();
+
         allow create: if canCreateData()
                       && request.resource.data.medicationId == medicationId
                       && getAfter(/databases/$(database)/documents/medications/$(medicationId))
@@ -190,7 +202,10 @@ service cloud.firestore {
     // appointments/{appointmentId}
     // ------------------------------------------------------------------
     match /appointments/{appointmentId} {
-      allow read: if canReadData();
+      //allow read: if canReadData();
+      allow read: if canReadAsCaregiver();
+      allow read: if canReadAsOwner();
+
       allow create: if canCreateData();
       allow update: if canUpdateData();
       allow delete: if canDeleteData();
@@ -201,7 +216,9 @@ service cloud.firestore {
     // deliveryStatus is owned by Cloud Functions (Admin SDK bypasses rules)
     // ------------------------------------------------------------------
     match /reminders/{reminderId} {
-      allow read: if canReadData();
+      //allow read: if canReadData();
+      allow read: if canReadAsCaregiver();
+      allow read: if canReadAsOwner();
       allow create: if canCreateData()
                     && request.resource.data.deliveryStatus == 'pending';
       allow update: if canUpdateData()
@@ -214,7 +231,9 @@ service cloud.firestore {
     // Only same-day readings can be edited or deleted
     // ------------------------------------------------------------------
     match /healthRecords/{recordId} {
-      allow read: if canReadData();
+      //allow read: if canReadData();
+      allow read: if canReadAsCaregiver();
+      allow read: if canReadAsOwner();
       allow create: if canCreateData();
       allow update: if canUpdateData()
                     && isToday(resource.data.recordedAt)
@@ -227,7 +246,9 @@ service cloud.firestore {
     // familyHealthHistory/{historyId}
     // ------------------------------------------------------------------
     match /familyHealthHistory/{historyId} {
-      allow read: if canReadData();
+      //allow read: if canReadData();
+      allow read: if canReadAsCaregiver();
+      allow read: if canReadAsOwner();
       allow create: if canCreateData();
       allow update: if canUpdateData();
       allow delete: if canDeleteData();
