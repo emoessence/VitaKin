@@ -2,6 +2,7 @@
 import { Timestamp } from "firebase/firestore";
 
 export type MedicationStatus = "active" | "stopped";
+export type MedicationForm = "tablet" | "capsule" | "liquid" | "injection" | "inhaler" | "other";
 
 export interface MedicationSchedule {
   times: string[]; // 24h "HH:mm", e.g. ["08:00", "20:00"]
@@ -14,7 +15,9 @@ export interface Medication {
   memberId: string;
   name: string;
   dosage: string; // e.g. "500 mg", "2 tablets"
-  instructions?: string; // e.g. "Take after meals"
+  instructions?: string; // food timing, e.g. "After food"
+  form?: MedicationForm; // Add / Edit medication form
+  notes?: string; // free-text notes
   schedule: MedicationSchedule;
   startDate: Timestamp;
   endDate?: Timestamp;
@@ -23,6 +26,7 @@ export interface Medication {
   // AI-assisted info (FR5), cached to avoid repeated API calls
   purpose?: string;
   sideEffects?: string[];
+  aiSource?: string; // trusted source the AI info was grounded in
   aiInfoGeneratedAt?: Timestamp;
   createdAt: Timestamp;
 }

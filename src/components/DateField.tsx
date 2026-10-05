@@ -1,10 +1,11 @@
+//src/components/DateField.tsx
+import { borderWidth, iconSize, layout, radius, spacing, touchTarget } from "@/constants";
+import { useTheme } from "@/context/ThemeContext";
+import { formatDate, formatTimeOfDay } from "@/utils/date";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
-import { borderWidth, iconSize, layout, radius, spacing, touchTarget } from "@/constants";
-import { useTheme } from "@/context/ThemeContext";
-import { formatDate } from "@/utils/date";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 
@@ -12,6 +13,10 @@ interface Props {
   /** Accessible name; shown above the field in the "labelled" variant. */
   label: string;
   variant?: "pill" | "labelled";
+  /** "date" (default) or "time". Time fields show a clock and a time picker. */
+  mode?: "date" | "time";
+  /** Date mode only. By default dates after today are blocked (right for date of birth). */
+  allowFuture?: boolean;
   placeholder?: string;
   value: Date | null;
   onChange: (date: Date) => void;
@@ -21,14 +26,30 @@ interface Props {
 const DEFAULT_PICKER_DATE = new Date(1980, 0, 1);
 const MIN_DATE = new Date(1900, 0, 1);
 
-export function DateField({ label, variant = "labelled", placeholder = "Select date", value, onChange, error }: Props) {
+export function DateField({
+  label,
+  variant = "labelled",
+  mode = "date",
+  allowFuture = false,
+  placeholder,
+  value,
+  onChange,
+  error,
+}: Props) {
   const { colors, reducedMotion } = useTheme();
   const [open, setOpen] = useState(false);
   const pill = variant === "pill";
-  const [draft, setDraft] = useState<Date>(value ?? DEFAULT_PICKER_DATE);
+  const isTime = mode === "time";
+  const hint = placeholder ?? (isTime ? "Select time" : "Select date");
+  const fallback = isTime ? new Date(2000, 0, 1, 8, 0) : allowFuture ? new Date() : DEFAULT_PICKER_DATE;
+  const [draft, setDraft] = useState<Date>(value ?? fallback);
+  const bounds = isTime
+    ? {}
+    : { minimumDate: MIN_DATE, maximumDate: allowFuture ? undefined : new Date() };
+  const shown = value ? (isTime ? formatTimeOfDay(value) : formatDate(value)) : null;
 
   const openPicker = () => {
-    setDraft(value ?? DEFAULT_PICKER_DATE);
+    setDraft(value ?? fallback);
     setOpen(true);
   };
 
@@ -38,8 +59,8 @@ export function DateField({ label, variant = "labelled", placeholder = "Select d
       <Pressable
         onPress={openPicker}
         accessibilityRole="button"
-        accessibilityLabel={`${label}, ${value ? formatDate(value) : "not set"}${error ? `. Error: ${error}` : ""}`}
-        accessibilityHint="Opens the date picker"
+        accessibilityLabel={`${label}, ${shown ?? "not set"}${error ? `. Error: ${error}` : ""}`}
+        accessibilityHint={isTime ? "Opens the time picker" : "Opens the date picker"}
         style={[
           styles.box,
           {
@@ -50,10 +71,12 @@ export function DateField({ label, variant = "labelled", placeholder = "Select d
           },
         ]}
       >
-        <Ionicons name="calendar-outline" size={iconSize.md} color={colors.textPrimary} />
-        <AppText color={value ? "textPrimary" : "placeholder"}>
-          {value ? formatDate(value) : placeholder}
-        </AppText>
+        <Ionicons
+          name={isTime ? "time-outline" : "calendar-outline"}
+          size={iconSize.md}
+          color={colors.textPrimary}
+        />
+        <AppText color={shown ? "textPrimary" : "placeholder"}>{shown ?? hint}</AppText>
       </Pressable>
       {error && (
         <View style={styles.errorRow} accessibilityLiveRegion="polite">
@@ -67,9 +90,8 @@ export function DateField({ label, variant = "labelled", placeholder = "Select d
       {Platform.OS === "android" && open && (
         <DateTimePicker
           value={draft}
-          mode="date"
-          maximumDate={new Date()}
-          minimumDate={MIN_DATE}
+          mode={mode}
+          {...bounds}
           onChange={(event, date) => {
             setOpen(false);
             if (event.type === "set" && date) onChange(date);
@@ -91,10 +113,9 @@ export function DateField({ label, variant = "labelled", placeholder = "Select d
               </AppText>
               <DateTimePicker
                 value={draft}
-                mode="date"
+                mode={mode}
                 display="spinner"
-                maximumDate={new Date()}
-                minimumDate={MIN_DATE}
+                {...bounds}
                 onChange={(_, date) => date && setDraft(date)}
                 themeVariant="light"
               />

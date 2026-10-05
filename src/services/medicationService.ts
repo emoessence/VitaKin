@@ -1,26 +1,27 @@
 //medicationService.ts
 import {
-    collection,
-    deleteDoc,
-    doc,
-    getDoc,
-    getDocs,
-    limit,
-    orderBy,
-    query,
-    QueryConstraint,
-    setDoc,
-    Timestamp,
-    updateDoc,
-    where,
-    writeBatch,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  QueryConstraint,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
 } from "firebase/firestore";
 import {
-    DoseStatus,
-    Medication,
-    MedicationDoseLog,
-    MedicationSchedule,
-    MedicationStatus,
+  DoseStatus,
+  Medication,
+  MedicationDoseLog,
+  MedicationForm,
+  MedicationSchedule,
+  MedicationStatus,
 } from "../types/Medication";
 import { db } from "./firebaseConfig";
 import { COLLECTIONS, DOSE_LOGS, stripUndefined } from "./serviceUtils";
@@ -31,6 +32,8 @@ export interface CreateMedicationInput {
   name: string;
   dosage: string;
   instructions?: string;
+  form?: MedicationForm;
+  notes?: string;
   schedule: MedicationSchedule;
   startDate: Date;
   endDate?: Date;
@@ -40,6 +43,8 @@ export interface UpdateMedicationInput {
   name?: string;
   dosage?: string;
   instructions?: string;
+  form?: MedicationForm;
+  notes?: string;
   schedule?: MedicationSchedule;
   startDate?: Date;
   endDate?: Date;
@@ -86,6 +91,8 @@ export async function createMedication(
     name: input.name.trim(),
     dosage: input.dosage.trim(),
     instructions: input.instructions?.trim() || undefined,
+    form: input.form,
+    notes: input.notes?.trim() || undefined,
     schedule: input.schedule,
     startDate: Timestamp.fromDate(input.startDate),
     endDate: input.endDate ? Timestamp.fromDate(input.endDate) : undefined,
@@ -155,6 +162,8 @@ export async function updateMedication(
       name: updates.name?.trim(),
       dosage: updates.dosage?.trim(),
       instructions: updates.instructions?.trim(),
+      form: updates.form,
+      notes: updates.notes?.trim(),
       schedule: updates.schedule,
       startDate: updates.startDate
         ? Timestamp.fromDate(updates.startDate)
@@ -249,11 +258,15 @@ export async function getDoseLogs(
 /** Caches AI-generated purpose and side-effect info on the medication (FR5). */
 export async function saveMedicationAiInfo(
   medicationId: string,
-  info: { purpose: string; sideEffects: string[] }
+  info: { purpose: string; sideEffects: string[]; source?: string }
 ): Promise<void> {
-  await updateDoc(doc(db, COLLECTIONS.medications, medicationId), {
-    purpose: info.purpose,
-    sideEffects: info.sideEffects,
-    aiInfoGeneratedAt: Timestamp.now(),
-  });
+  await updateDoc(
+    doc(db, COLLECTIONS.medications, medicationId),
+    stripUndefined({
+      purpose: info.purpose,
+      sideEffects: info.sideEffects,
+      aiSource: info.source,
+      aiInfoGeneratedAt: Timestamp.now(),
+    })
+  );
 }

@@ -1,7 +1,8 @@
-import { Ionicons } from "@expo/vector-icons";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+//src/components/Button.tsx
 import { borderWidth, iconSize, radius, spacing, touchTarget } from "@/constants";
 import { useTheme } from "@/context/ThemeContext";
+import { Ionicons } from "@expo/vector-icons";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { AppText } from "./AppText";
 
 interface Props {
@@ -9,6 +10,8 @@ interface Props {
   onPress: () => void;
   /** primary = filled slate pill (Figma), secondary = outlined pill, text = underlined text button */
   variant?: "primary" | "secondary" | "text";
+  /** danger recolours the button red: filled for primary, outlined for secondary. */
+  tone?: "default" | "danger";
   icon?: keyof typeof Ionicons.glyphMap;
   loading?: boolean;
   disabled?: boolean;
@@ -19,6 +22,7 @@ export function Button({
   label,
   onPress,
   variant = "primary",
+  tone = "default",
   icon,
   loading = false,
   disabled = false,
@@ -26,7 +30,7 @@ export function Button({
 }: Props) {
   const { colors } = useTheme();
   const inactive = disabled || loading;
-  const textColor = variant === "primary" ? "onPrimary" : "primary";
+  const textColor = variant === "primary" ? "onPrimary" : tone === "danger" ? "error" : "primary";
 
   return (
     <Pressable
@@ -39,13 +43,14 @@ export function Button({
       hitSlop={touchTarget.hitSlop}
       style={({ pressed }) => [
         styles.base,
-        variant === "primary" && {
-          backgroundColor: pressed ? colors.primaryPressed : colors.primary,
-        },
+        variant === "primary" &&
+          (tone === "danger"
+            ? { backgroundColor: colors.error, opacity: pressed ? 0.85 : 1 }
+            : { backgroundColor: pressed ? colors.primaryPressed : colors.primary }),
         variant === "secondary" && {
-          backgroundColor: pressed ? colors.primarySoft : colors.background,
+          backgroundColor: pressed ? (tone === "danger" ? colors.errorSoft : colors.primarySoft) : colors.background,
           borderWidth: borderWidth.medium,
-          borderColor: colors.primary,
+          borderColor: tone === "danger" ? colors.error : colors.primary,
         },
         variant === "text" && { backgroundColor: pressed ? colors.primarySoft : "transparent" },
         inactive && { opacity: 0.55 },
