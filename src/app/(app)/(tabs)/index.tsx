@@ -84,6 +84,8 @@ function dosesScheduledToday(med: Medication, now: Date): Date[] {
 }
 
 async function loadHome(ctx: FamilyContext | null): Promise<HomeData> {
+  //console.log("home ctx:", ctx?.family?.familyId, ctx?.access?.accessRole, ctx?.ownMember?.memberId);
+
   if (!ctx) return EMPTY;
   const { family, access, ownMember } = ctx;
   const familyId = family.familyId;
@@ -91,8 +93,20 @@ async function loadHome(ctx: FamilyContext | null): Promise<HomeData> {
   const ownId = ownMember?.memberId;
   if (!isCaregiver && !ownId) return EMPTY;
 
+  /* const tag = <T,>(name: string, p: Promise<T>) =>
+  p.catch((e) => {
+    console.log(`DENIED: ${name}`, e?.code);
+    throw e;
+  }); */
+
   // Dependents may only read their own data (security rules), so they use the single-member queries.
   const [members, medications, appointments] = await Promise.all([
+    /* tag("members", isCaregiver ? getFamilyMembers(familyId) : Promise.resolve(ownMember ? [ownMember] : [])),
+    tag("medications", isCaregiver
+      ? getMedicationsForFamily(familyId, "active")
+      : getMedicationsForMember(familyId, ownId as string, "active")),
+    tag("appointments", getTodaysAppointments(familyId, isCaregiver ? undefined : ownId)), */
+
     isCaregiver ? getFamilyMembers(familyId) : Promise.resolve(ownMember ? [ownMember] : []),
     isCaregiver
       ? getMedicationsForFamily(familyId, "active")
@@ -324,10 +338,10 @@ export default function HomeScreen() {
             {/* TODO: route to the add forms as they are built. */}
             <View style={styles.actions}>
               <View style={styles.action}>
-                <Button label="Add medication" variant="secondary" icon="medkit-outline" onPress={comingSoon} />
+                <Button label="Add medication" variant="secondary" icon="medkit-outline" onPress={() => router.push("/medication-form")} />
               </View>
               <View style={styles.action}>
-                <Button label="Add appointment" variant="secondary" icon="calendar-outline" onPress={comingSoon} />
+                <Button label="Add appointment" variant="secondary" icon="calendar-outline" onPress={() => router.push("/appointment-form")} />
               </View>
               <View style={styles.action}>
                 <Button label="Add reading" variant="secondary" icon="heart-outline" onPress={comingSoon} />

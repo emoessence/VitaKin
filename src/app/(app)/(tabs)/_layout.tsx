@@ -8,16 +8,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
-/** Four destinations from the wireframes: Home, Medication, Appointments, Health Monitoring. */
+/** Four destinations from the wireframes: Home, Medication, Appointment, Health Monitoring. */
 const TABS: { name: string; title: string; icon: IconName; iconActive: IconName }[] = [
   { name: "index", title: "Home", icon: "home-outline", iconActive: "home" },
   { name: "medication", title: "Medication", icon: "medkit-outline", iconActive: "medkit" },
-  { name: "appointments", title: "Appointments", icon: "calendar-outline", iconActive: "calendar" },
+  { name: "appointment", title: "Appointment", icon: "calendar-outline", iconActive: "calendar" },
   { name: "health", title: "Health", icon: "heart-outline", iconActive: "heart" },
 ];
 
 export default function TabsLayout() {
-  console.log("TabsLayout mounted");
+  //console.log("TabsLayout mounted");
   
   const { colors, type, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
