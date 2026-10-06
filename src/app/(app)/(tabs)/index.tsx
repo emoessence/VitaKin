@@ -344,7 +344,7 @@ export default function HomeScreen() {
                 <Button label="Add appointment" variant="secondary" icon="calendar-outline" onPress={() => router.push("/appointment-form")} />
               </View>
               <View style={styles.action}>
-                <Button label="Add reading" variant="secondary" icon="heart-outline" onPress={comingSoon} />
+                <Button label="Add reading" variant="secondary" icon="heart-outline" onPress={() => router.push("/health-form")} />
               </View>
             </View>
           </View>
