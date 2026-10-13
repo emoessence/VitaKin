@@ -64,7 +64,10 @@ export default function ProfileScreen() {
         label="Family health history"
         variant="secondary"
         icon="document-text-outline"
-        onPress={comingSoon}
+        onPress={() =>
+          ownMember &&
+          router.push({ pathname: "/family-health-history", params: { memberId: ownMember.memberId } })
+        }
       />
 
       {isCaregiver ? (
@@ -86,8 +89,8 @@ export default function ProfileScreen() {
       )}
 
       <Section title="Preferences">
-        <ListRow label="Accessibility settings" onPress={comingSoon} />
-        <ListRow topDivider label="Notification preferences" onPress={comingSoon} />
+        <ListRow label="Accessibility settings" onPress={() => router.push("/accessibility-settings")} />
+        <ListRow topDivider label="Notification preferences" onPress={() => router.push("/notifications")} />
       </Section>
 
       <Section title="Account">

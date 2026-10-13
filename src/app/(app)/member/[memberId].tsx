@@ -122,7 +122,7 @@ export default function MemberDetailScreen() {
             label="Family health history"
             variant="secondary"
             icon="document-text-outline"
-            onPress={comingSoon}
+            onPress={() => router.push({ pathname: "/family-health-history", params: { memberId } })}
           />
 
           <AppText variant="label" header>
