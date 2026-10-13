@@ -29,7 +29,8 @@ import { auth, db } from "./firebaseConfig";
 import { COLLECTIONS } from "./serviceUtils";
 
 export const DEFAULT_ACCESSIBILITY_PREFERENCE: AccessibilityPreference = {
-  largeText: false,
+  //largeText: false,
+  textSize: "default",
   highContrast: false,
   reducedMotion: false,
   screenReaderOptimized: false,
@@ -129,7 +130,7 @@ export async function updateAccessibilityPreference(
   userId: string,
   changes: Partial<AccessibilityPreference>
 ): Promise<void> {
-  const updates: Record<string, boolean> = {};
+  const updates: Record<string, boolean | string> = {};
   for (const [key, value] of Object.entries(changes)) {
     if (value !== undefined) {
       updates[`accessibilityPreference.${key}`] = value;
@@ -177,4 +178,8 @@ export function getAuthErrorMessage(error: unknown): string {
     default:
       return "Something went wrong. Please try again.";
   }
+}
+
+export async function markNotificationsSeen(userId: string): Promise<void> {
+  await updateDoc(doc(db, COLLECTIONS.users, userId), { notificationsSeenAt: Timestamp.now() });
 }

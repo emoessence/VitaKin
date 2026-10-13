@@ -30,6 +30,12 @@ export const FREQUENCY_OPTIONS: Option<Frequency>[] = [
   { value: "four", label: "Four times daily" },
 ];
 
+/**
+ * A dose with no "taken" / "skipped" log becomes "missed" this long after its scheduled time.
+ * Keep in step with the Cloud Function that sends missed-dose alerts (FR8).
+ */
+export const MISSED_GRACE_MS = 30 * 60 * 1000;
+
 const DEFAULT_TIMES: Record<Frequency, string[]> = {
   once: ["08:00"],
   twice: ["08:00", "20:00"],
@@ -72,4 +78,19 @@ export function describeMedicationLine(
 ): string | undefined {
   const parts = [medication.form ? formLabel(medication.form) : undefined, medication.instructions].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+/** Dose times on `now`'s day, honouring the medication's weekdays, start date and end date. */
+export function dosesScheduledToday(med: Medication, now: Date): Date[] {
+  const dayStart = new Date(now);
+  dayStart.setHours(0, 0, 0, 0);
+  if (med.endDate && med.endDate.toDate().getTime() < dayStart.getTime()) return [];
+
+  const days = med.schedule.daysOfWeek;
+  if (days && days.length > 0 && !days.includes(now.getDay())) return [];
+
+  const startsAt = med.startDate.toDate().getTime();
+  return med.schedule.times
+    .map((time) => timeStringToDate(time, now))
+    .filter((date) => date.getTime() >= startsAt);
 }
