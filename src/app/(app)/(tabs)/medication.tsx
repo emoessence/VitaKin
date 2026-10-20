@@ -1,14 +1,13 @@
 //src/app/(app)/(tabs)/medication.tsx
 import { AppText } from "@/components/AppText";
-import { Avatar } from "@/components/Avatar";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
-import { Card } from "@/components/Card";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { CardDetail, CardMenuButton, CardTag, ItemCard } from "@/components/ItemCard";
 import { MemberSelector } from "@/components/MemberSelector";
 import { Screen } from "@/components/Screen";
 import { useToast } from "@/components/Toast";
-import { borderWidth, iconSize, layout, radius, spacing, touchTarget } from "@/constants";
+import { borderWidth, iconSize, layout, radius, spacing } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
@@ -24,7 +23,7 @@ import { deleteRemindersForEntity } from "@/services/reminderService";
 import type { FamilyMember } from "@/types/FamilyMember";
 import type { Medication, MedicationDoseLog } from "@/types/Medication";
 import { firstName } from "@/utils/family";
-import { describeMedicationLine } from "@/utils/medication";
+import { describeMedicationLine, dosesScheduledToday } from "@/utils/medication";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
@@ -61,7 +60,7 @@ function formatTime(date: Date): string {
 }
 
 /** Dose times for today, honouring the medication's weekdays, start date and end date. */
-function dosesScheduledToday(med: Medication, now: Date): Date[] {
+/* function dosesScheduledToday(med: Medication, now: Date): Date[] {
   const dayStart = new Date(now);
   dayStart.setHours(0, 0, 0, 0);
   if (med.endDate && med.endDate.toDate().getTime() < dayStart.getTime()) return [];
@@ -78,7 +77,7 @@ function dosesScheduledToday(med: Medication, now: Date): Date[] {
       return date;
     })
     .filter((date) => date.getTime() >= startsAt);
-}
+} */
 
 async function loadMedication(ctx: FamilyContext | null): Promise<MedicationData> {
   if (!ctx) return EMPTY;
@@ -144,8 +143,9 @@ async function loadMedication(ctx: FamilyContext | null): Promise<MedicationData
 interface DoseCardProps {
   item: DoseItem;
   /** Shown for caregivers only; dependents only ever see their own doses. */
-  memberName?: string;
-  memberPhotoUrl?: string;
+  member?: FamilyMember;
+  memberLabel?: string;
+  /** Everyone who can see a dose may edit or stop it (dependents only see their own). */
   canManage: boolean;
   busy: boolean;
   onOpen: () => void;
@@ -153,88 +153,46 @@ interface DoseCardProps {
   onMenu: () => void;
 }
 
-/** One dose. Local to this screen: it is the only place this layout is used. */
-function DoseCard({ item, memberName, memberPhotoUrl, canManage, busy, onOpen, onMarkTaken, onMenu }: DoseCardProps) {
-  const { colors } = useTheme();
+/** One dose. Decides the status, tags and buttons; ItemCard draws the layout. */
+function DoseCard({ item, member, memberLabel, canManage, busy, onOpen, onMarkTaken, onMenu }: DoseCardProps) {
   const { medication, time, status, takenAt } = item;
   const missed = status === "missed";
   const title = `${medication.name} ${medication.dosage}`;
   const when = `Today, ${formatTime(time)}`;
   const statusLabel = missed ? "Missed" : status === "taken" ? "Taken" : "Upcoming";
   const detailLine = describeMedicationLine(medication);
-  const spoken = [memberName, statusLabel, when, title, detailLine].filter(Boolean).join(", ");
+  const spoken = [memberLabel, statusLabel, when, title, detailLine].filter(Boolean).join(", ");
+
+  const right = missed ? (
+    <CardTag icon="close-circle" label="Missed" tone="error" />
+  ) : status === "taken" ? (
+    <CardTag icon="checkmark-circle" label="Taken" tone="success" />
+  ) : canManage ? (
+    <CardMenuButton label={`More options for ${title}`} onPress={onMenu} />
+  ) : undefined;
+
+  const meta =
+    detailLine || (status === "taken" && takenAt) ? (
+      <>
+        {detailLine ? <CardDetail icon="medical-outline" text={detailLine} /> : null}
+        {status === "taken" && takenAt ? <CardDetail text={`Taken at ${formatTime(takenAt)}`} /> : null}
+      </>
+    ) : undefined;
 
   return (
-    <Card
-      style={missed ? { backgroundColor: colors.errorSoft, borderColor: colors.error, borderWidth: borderWidth.medium } : undefined}
-    >
-      <View style={styles.cardTop}>
-        <View style={styles.who}>
-          {memberName ? (
-            <>
-              <Avatar name={memberName} size={24} photoUrl={memberPhotoUrl} />
-              <AppText variant="caption">{memberName}</AppText>
-            </>
-          ) : null}
-        </View>
-
-        {missed && (
-          <View style={styles.tag}>
-            <Ionicons name="close-circle" size={iconSize.sm} color={colors.error} accessibilityElementsHidden importantForAccessibility="no" />
-            <AppText variant="caption" color="error" style={styles.tagText}>
-              Missed
-            </AppText>
-          </View>
-        )}
-        {status === "taken" && (
-          <View style={styles.tag}>
-            <Ionicons name="checkmark-circle" size={iconSize.sm} color={colors.success} accessibilityElementsHidden importantForAccessibility="no" />
-            <AppText variant="caption" color="success" style={styles.tagText}>
-              Taken
-            </AppText>
-          </View>
-        )}
-        {status === "upcoming" && canManage && (
-          <Pressable
-            onPress={onMenu}
-            accessibilityRole="button"
-            accessibilityLabel={`More options for ${title}`}
-            style={styles.menu}
-          >
-            <Ionicons name="ellipsis-vertical" size={iconSize.md} color={colors.textPrimary} />
-          </Pressable>
-        )}
-      </View>
-
-      <Pressable
-        onPress={onOpen}
-        accessibilityRole="button"
-        accessibilityLabel={spoken}
-        accessibilityHint="Opens medication details"
-        style={styles.info}
-      >
-        <View style={styles.row}>
-          <Ionicons name="time-outline" size={iconSize.md} color={colors.textPrimary} accessibilityElementsHidden importantForAccessibility="no" />
-          <AppText variant="bodyLarge">{when}</AppText>
-        </View>
-        <AppText style={styles.indent}>{title}</AppText>
-        {detailLine ? (
-          <View style={[styles.row, styles.indent]}>
-            <Ionicons name="medical-outline" size={iconSize.sm} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no" />
-            <AppText variant="caption" color="textSecondary" style={styles.flex}>
-              {detailLine}
-            </AppText>
-          </View>
-        ) : null}
-        {status === "taken" && takenAt ? (
-          <AppText variant="caption" color="textSecondary" style={styles.indent}>
-            {`Taken at ${formatTime(takenAt)}`}
-          </AppText>
-        ) : null}
-      </Pressable>
-
-      {status !== "taken" && (
-        <View style={styles.markButton}>
+    <ItemCard
+      member={member}
+      memberLabel={memberLabel}
+      tone={missed ? "alert" : "default"}
+      right={right}
+      when={when}
+      title={title}
+      meta={meta}
+      spoken={spoken}
+      accessibilityHint="Opens medication details"
+      onOpen={onOpen}
+      footer={
+        status !== "taken" ? (
           <Button
             label="Mark as Taken"
             tone={missed ? "danger" : "default"}
@@ -242,9 +200,9 @@ function DoseCard({ item, memberName, memberPhotoUrl, canManage, busy, onOpen, o
             loading={busy}
             accessibilityHint={`Records ${title} as taken`}
           />
-        </View>
-      )}
-    </Card>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -343,8 +301,8 @@ export default function MedicationScreen() {
             <DoseCard
               key={item.key}
               item={item}
-              memberName={name}
-              memberPhotoUrl={member?.photoUrl}
+              member={member}
+              memberLabel={name}
               canManage={!!isCaregiver}
               busy={busyKey === item.key}
               onOpen={() => openDetail(item)}
@@ -436,24 +394,7 @@ export default function MedicationScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  flex: { flex: 1 },
   section: { gap: spacing.sm },
-  cardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: spacing.lg },
-  who: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flex: 1 },
-  tag: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
-  tagText: { fontWeight: "600" },
-  menu: {
-    width: touchTarget.min,
-    height: touchTarget.min,
-    marginRight: -spacing.sm,
-    marginVertical: -spacing.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  info: { gap: spacing.xs, paddingVertical: spacing.sm, minHeight: touchTarget.min },
-  row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  indent: { marginLeft: iconSize.md + spacing.sm },
-  markButton: { marginTop: spacing.xs },
   fabSpace: { height: layout.fabSize + spacing.lg },
   fab: {
     position: "absolute",

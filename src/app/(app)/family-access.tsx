@@ -88,12 +88,13 @@ export default function FamilyAccessScreen() {
           </AppText>
           {entries.map(({ a, isOwner, isYou }) => {
             const name = `${nameOf(a.userId)}${isYou ? " (you)" : ""}`;
+            const person = members.find((m) => m.linkedUserId === a.userId);
             return (
               <Card key={a.accessId} padded={false}>
                 <ListRow
                   label={name}
                   subtitle={accessSubtitle(a.accessRole, isOwner)}
-                  leading={<Avatar name={nameOf(a.userId)} />}
+                  leading={<Avatar name={nameOf(a.userId)} id={person?.memberId} />}
                 />
               </Card>
             );

@@ -163,7 +163,7 @@ export default function MedicationDetailScreen() {
             </AppText>
             {data.member && (
               <View style={styles.row}>
-                <Avatar name={data.member.name} size={24} photoUrl={data.member.photoUrl} />
+                <Avatar id={data.member.memberId} name={data.member.name} size={24} photoUrl={data.member.photoUrl} />
                 <AppText variant="label">
                   {data.member.memberId === ownMember?.memberId ? "You" : data.member.name}
                 </AppText>

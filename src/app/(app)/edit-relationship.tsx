@@ -9,12 +9,12 @@ import { useToast } from "@/components/Toast";
 import { spacing } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
 import { getFamilyMember, updateFamilyMember } from "@/services/familyService";
+import type { FamilyMember } from "@/types/FamilyMember";
 import { formatDate } from "@/utils/date";
 import { getServiceErrorMessage, RELATIONSHIP_OPTIONS } from "@/utils/family";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
-import type { FamilyMember } from "@/types/FamilyMember";
 
 /** Caregiver sets how a linked person is related to them. Name and date of birth belong to that person. */
 export default function EditRelationshipScreen() {
@@ -95,7 +95,7 @@ export default function EditRelationshipScreen() {
         <>
           {formError && <Banner tone="error" message={formError} />}
           <View style={styles.identity}>
-            <Avatar name={member.name} size={80} photoUrl={member.photoUrl} />
+            <Avatar id={member.memberId} name={member.name} size={80} photoUrl={member.photoUrl} />
             <AppText variant="h3" header>
               {member.name}
             </AppText>

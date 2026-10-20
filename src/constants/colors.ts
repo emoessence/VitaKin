@@ -118,5 +118,10 @@ export const highContrastColors: ColorPalette = {
   aiBadgeBackground: "#FFFFFF",
 };
 
+// avatar colors
+export const avatarColors = [
+  '#14285A', '#0F5C63', '#6B2D5C', '#1F5F3A', '#7A3E12', '#3F4A63',
+] as const;
+
 export const getColors = (highContrast: boolean): ColorPalette =>
   highContrast ? highContrastColors : lightColors;

@@ -5,8 +5,8 @@ import type { FamilyMember } from "@/types/FamilyMember";
 import { firstName } from "@/utils/family";
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Avatar } from "./Avatar";
 import { AppText } from "./AppText";
+import { Avatar } from "./Avatar";
 
 interface Props {
   members: FamilyMember[];
@@ -92,7 +92,8 @@ export function MemberSelector({ members, selectedId, onSelect, showAll, ownMemb
           you ? `${name}, you` : name,
           m.memberId === selectedId,
           () => onSelect(m.memberId),
-          <Avatar name={m.name} size={AVATAR} photoUrl={m.photoUrl} />
+          //<Avatar name={m.name} size={AVATAR} photoUrl={m.photoUrl} />
+          <Avatar id={m.memberId} name={m.name} size={AVATAR} photoUrl={m.photoUrl} />
         );
       })}
     </ScrollView>

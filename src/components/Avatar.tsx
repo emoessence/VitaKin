@@ -1,4 +1,5 @@
 //src/components/Avatar.tsx
+import { avatarColors } from "@/constants/colors";
 import { useTheme } from "@/context/ThemeContext";
 import { Image, StyleSheet, View } from "react-native";
 import { AppText } from "./AppText";
@@ -8,28 +9,40 @@ interface Props {
   size?: number;
   /** Shown when set; otherwise initials are drawn. */
   photoUrl?: string;
+  id?: string;
 }
 
 function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+  // Ignore labels like "(you)" so "Anna (you)" gives "A", not "A(".
+  const parts = name.replace(/\(.*?\)/g, "").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
   const first = parts[0][0];
   const last = parts.length > 1 ? parts[parts.length - 1][0] : "";
   return (first + last).toUpperCase();
 }
 
+//avatar color
+function colorFor(id: string): string {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return avatarColors[h % avatarColors.length];
+}
+
 /**
  * Decorative: the person's name is always rendered next to it, so screen
  * readers skip the avatar rather than reading the initials.
  */
-export function Avatar({ name, size = 48, photoUrl }: Props) {
-  const { colors } = useTheme();
+export function Avatar({ name, size = 48, photoUrl, id }: Props) {
+  const { colors, highContrast } = useTheme();
   const box = { width: size, height: size, borderRadius: size / 2 };
   const fontSize = Math.round(size * 0.38);
+  // High contrast keeps the single theme colour; otherwise vary by member.
+  const background = id && !highContrast ? colorFor(id) : colors.primary;
 
   return (
     <View
-      style={[styles.box, box, { backgroundColor: colors.primary }]}
+      //style={[styles.box, box, { backgroundColor: colors.primary }]}
+      style={[styles.box, box, { backgroundColor: background }]}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >

@@ -1,14 +1,13 @@
 //src/app/(app)/(tabs)/appointment.tsx
 import { AppText } from "@/components/AppText";
-import { Avatar } from "@/components/Avatar";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
-import { Card } from "@/components/Card";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { CardDetail, CardMenuButton, ItemCard } from "@/components/ItemCard";
 import { MemberSelector } from "@/components/MemberSelector";
 import { Screen } from "@/components/Screen";
 import { useToast } from "@/components/Toast";
-import { borderWidth, iconSize, layout, radius, spacing, touchTarget } from "@/constants";
+import { borderWidth, iconSize, layout, radius, spacing } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
@@ -110,51 +109,23 @@ async function loadAppointments(ctx: FamilyContext | null): Promise<AppointmentD
   return { members: sortedMembers, hasAppointments: items.length > 0, today, upcoming };
 }
 
-function WhoRow({ name, photoUrl }: { name?: string; photoUrl?: string }) {
-  return (
-    <View style={styles.who}>
-      {name ? (
-        <>
-          <Avatar name={name} size={24} photoUrl={photoUrl} />
-          <AppText variant="caption">{name}</AppText>
-        </>
-      ) : null}
-    </View>
-  );
-}
-
-function MenuButton({ label, onPress }: { label: string; onPress: () => void }) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={styles.menu}
-    >
-      <Ionicons name="ellipsis-vertical" size={iconSize.md} color={colors.textPrimary} />
-    </Pressable>
-  );
-}
-
 interface AppointmentCardProps {
   item: AppointmentItem;
   /** Shown for caregivers only; dependents only ever see their own appointments. */
-  memberName?: string;
-  memberPhotoUrl?: string;
+  member?: FamilyMember;
+  memberLabel?: string;
   canManage: boolean;
   onOpen: () => void;
   onMenu: () => void;
 }
 
-/** One appointment. Local to this screen: it is the only place this layout is used. */
-function AppointmentCard({ item, memberName, memberPhotoUrl, canManage, onOpen, onMenu }: AppointmentCardProps) {
-  const { colors } = useTheme();
+/** One appointment. Decides the menu and detail lines; ItemCard draws the layout. */
+function AppointmentCard({ item, member, memberLabel, canManage, onOpen, onMenu }: AppointmentCardProps) {
   const { appointment, hasReminder } = item;
   const when = formatWhen(appointment.scheduledAt.toDate());
   const typeLabel = appointment.type === "vaccination" ? "Vaccination" : "Appointment";
   const spoken = [
-    memberName,
+    memberLabel,
     typeLabel,
     when,
     appointment.title,
@@ -164,92 +135,74 @@ function AppointmentCard({ item, memberName, memberPhotoUrl, canManage, onOpen, 
     .filter(Boolean)
     .join(", ");
 
+  const meta =
+    appointment.location || hasReminder ? (
+      <>
+        {appointment.location ? <CardDetail icon="location-outline" text={appointment.location} /> : null}
+        {hasReminder ? <CardDetail icon="notifications-outline" text="Reminder set" tone="success" /> : null}
+      </>
+    ) : undefined;
+
   return (
-    <Card>
-      <View style={styles.cardTop}>
-        <WhoRow name={memberName} photoUrl={memberPhotoUrl} />
-        {canManage && (
-          <MenuButton label={`More options for ${appointment.title}`} onPress={onMenu} />
-        )}
-      </View>
-
-      <Pressable
-        onPress={onOpen}
-        accessibilityRole="button"
-        accessibilityLabel={spoken}
-        accessibilityHint="Opens appointment details"
-        style={styles.info}
-      >
-        <View style={styles.row}>
-          <Ionicons name="time-outline" size={iconSize.md} color={colors.textPrimary} accessibilityElementsHidden importantForAccessibility="no" />
-          <AppText variant="bodyLarge" style={styles.flex}>
-            {when}
-          </AppText>
-        </View>
-        <AppText style={styles.indent}>{appointment.title}</AppText>
-
-        {(appointment.location || hasReminder) && (
-          <View style={[styles.metaRow, styles.indent]}>
-            {appointment.location ? (
-              <View style={[styles.row, styles.flex]}>
-                <Ionicons name="location-outline" size={iconSize.sm} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no" />
-                <AppText variant="caption" color="textSecondary" style={styles.flex}>
-                  {appointment.location}
-                </AppText>
-              </View>
-            ) : null}
-            {hasReminder && (
-              <View style={styles.row}>
-                <Ionicons name="notifications-outline" size={iconSize.sm} color={colors.success} accessibilityElementsHidden importantForAccessibility="no" />
-                <AppText variant="caption" color="success" style={styles.tagText}>
-                  Reminder set
-                </AppText>
-              </View>
-            )}
-          </View>
-        )}
-      </Pressable>
-    </Card>
+    <ItemCard
+      member={member}
+      memberLabel={memberLabel}
+      right={
+        canManage ? (
+          <CardMenuButton label={`More options for ${appointment.title}`} onPress={onMenu} />
+        ) : undefined
+      }
+      when={when}
+      title={appointment.title}
+      meta={meta}
+      spoken={spoken}
+      accessibilityHint="Opens appointment details"
+      onOpen={onOpen}
+    />
   );
 }
 
 interface SuggestionCardProps {
   suggestion: Suggestion;
-  memberName?: string;
-  memberPhotoUrl?: string;
+  member?: FamilyMember;
+  memberLabel?: string;
   onAccept: () => void;
   onDismiss: () => void;
 }
 
-function SuggestionCard({ suggestion, memberName, memberPhotoUrl, onAccept, onDismiss }: SuggestionCardProps) {
-  const { colors } = useTheme();
+/** One AI suggestion. Not tappable; the Accept / Dismiss buttons are the actions. */
+function SuggestionCard({ suggestion, member, memberLabel, onAccept, onDismiss }: SuggestionCardProps) {
   return (
-    <Card>
-      <View style={styles.cardTop}>
-        <WhoRow name={memberName} photoUrl={memberPhotoUrl} />
-      </View>
-      <View
-        style={styles.info}
-        accessible
-        accessibilityLabel={[memberName, "AI-assisted suggestion", suggestion.when, suggestion.title]
-          .filter(Boolean)
-          .join(", ")}
-      >
-        <View style={styles.row}>
-          <Ionicons name="time-outline" size={iconSize.md} color={colors.textPrimary} accessibilityElementsHidden importantForAccessibility="no" />
-          <AppText variant="bodyLarge">{suggestion.when}</AppText>
+    <ItemCard
+      member={member}
+      memberLabel={memberLabel}
+      when={suggestion.when}
+      title={suggestion.title}
+      spoken={[memberLabel, "AI-assisted suggestion", suggestion.when, suggestion.title]
+        .filter(Boolean)
+        .join(", ")}
+      footer={
+        <View style={styles.actions}>
+          <View style={styles.flex}>
+            <Button
+              label="Accept"
+              variant="secondary"
+              onPress={onAccept}
+              accessibilityHint={`Adds ${suggestion.title} as an appointment`}
+            />
+          </View>
+          <View style={styles.flex}>
+            <Button
+              label="Dismiss"
+              variant="secondary"
+              tone="danger"
+              onPress={onDismiss}
+              accessibilityHint="Hides this suggestion"
+            />
+          </View>
         </View>
-        <AppText style={styles.indent}>{suggestion.title}</AppText>
-      </View>
-      <View style={styles.actions}>
-        <View style={styles.flex}>
-          <Button label="Accept" variant="secondary" onPress={onAccept} accessibilityHint={`Adds ${suggestion.title} as an appointment`} />
-        </View>
-        <View style={styles.flex}>
-          <Button label="Dismiss" variant="secondary" tone="danger" onPress={onDismiss} accessibilityHint="Hides this suggestion" />
-        </View>
-      </View>
-    </Card>
+      }
+    />
   );
 }
 
@@ -327,12 +280,12 @@ export default function AppointmentScreen() {
 
   function whoOf(memberId: string) {
     const member = appts.members.find((m) => m.memberId === memberId);
-    const name = isCaregiver
+    const label = isCaregiver
       ? memberId === ownId
         ? "You"
         : firstName(member?.name ?? "Family member")
       : undefined;
-    return { name, photoUrl: member?.photoUrl };
+    return { member, label };
   }
 
   function renderSection(title: string, items: AppointmentItem[]) {
@@ -348,9 +301,10 @@ export default function AppointmentScreen() {
             <AppointmentCard
               key={item.appointment.appointmentId}
               item={item}
-              memberName={who.name}
-              memberPhotoUrl={who.photoUrl}
-              canManage={!!isCaregiver}
+              member={who.member}
+              memberLabel={who.label}
+              //canManage={!!isCaregiver}
+              canManage
               onOpen={() => openDetail(item.appointment)}
               onMenu={() => openMenu(item.appointment)}
             />
@@ -425,8 +379,8 @@ export default function AppointmentScreen() {
                     <SuggestionCard
                       key={s.key}
                       suggestion={s}
-                      memberName={who.name}
-                      memberPhotoUrl={who.photoUrl}
+                      member={who.member}
+                      memberLabel={who.label}
                       onAccept={() => acceptSuggestion(s)}
                       onDismiss={() => setDismissed((d) => [...d, s.key])}
                     />
@@ -490,22 +444,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   section: { gap: spacing.sm },
   suggestedHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  cardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: spacing.lg },
-  who: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flex: 1 },
-  tagText: { fontWeight: "600" },
-  menu: {
-    width: touchTarget.min,
-    height: touchTarget.min,
-    marginRight: -spacing.sm,
-    marginVertical: -spacing.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  info: { gap: spacing.xs, paddingVertical: spacing.sm, minHeight: touchTarget.min },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  metaRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
-  indent: { marginLeft: iconSize.md + spacing.sm },
-  actions: { flexDirection: "row", gap: spacing.md, marginTop: spacing.xs },
+  actions: { flexDirection: "row", gap: spacing.md },
   fabSpace: { height: layout.fabSize + spacing.lg },
   fab: {
     position: "absolute",

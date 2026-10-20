@@ -26,8 +26,8 @@ import {
   formatReadingTime,
   INDICATOR_LABELS,
   INDICATOR_ORDER,
-  periodLabel,
   PERIOD_OPTIONS,
+  periodLabel,
   ReadingDirection,
 } from "@/utils/health";
 import { Ionicons } from "@expo/vector-icons";
@@ -160,12 +160,15 @@ export default function HealthDetailScreen() {
             <AppText variant="h2" header style={styles.center}>
               {label}
             </AppText>
-            <View style={styles.row}>
-              <Avatar name={data.member.name} size={24} photoUrl={data.member.photoUrl} />
-              <AppText variant="label">
-                {data.member.memberId === ownMember?.memberId ? "You" : data.member.name}
-              </AppText>
-            </View>
+            {/* Caregivers see whose readings these are; dependents only ever see their own (Figma). */}
+            {isCaregiver && (
+              <View style={styles.row}>
+                <Avatar name={data.member.name} size={24} photoUrl={data.member.photoUrl} />
+                <AppText variant="label">
+                  {data.member.memberId === ownMember?.memberId ? "You" : data.member.name}
+                </AppText>
+              </View>
+            )}
           </View>
 
           <PeriodTabs value={period} onChange={setPeriod} />

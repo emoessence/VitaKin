@@ -5,7 +5,6 @@ import { Button } from "@/components/Button";
 import { MemberSelector } from "@/components/MemberSelector";
 import { ScheduleCard } from "@/components/ScheduleCard";
 import { Screen } from "@/components/Screen";
-import { useToast } from "@/components/Toast";
 import { borderWidth, iconSize, radius, spacing, touchTarget } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -14,8 +13,9 @@ import { getTodaysAppointments } from "@/services/appointmentService";
 import { FamilyContext, getFamilyMembers } from "@/services/familyService";
 import { getDoseLogs, getMedicationsForFamily, getMedicationsForMember } from "@/services/medicationService";
 import type { FamilyMember } from "@/types/FamilyMember";
-import type { Medication, MedicationDoseLog } from "@/types/Medication";
+import type { MedicationDoseLog } from "@/types/Medication";
 import { firstName } from "@/utils/family";
+import { dosesScheduledToday } from "@/utils/medication";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
@@ -51,6 +51,12 @@ interface HomeData {
   today: HomeItem[];
 }
 
+interface QuickActionProps {
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress: () => void;
+}
+
 const EMPTY: HomeData = { members: [], attention: [], today: [] };
 
 /**
@@ -64,7 +70,7 @@ function formatTime(date: Date): string {
 }
 
 /** Dose times for today, honouring the medication's weekdays, start date and end date. */
-function dosesScheduledToday(med: Medication, now: Date): Date[] {
+/*function dosesScheduledToday(med: Medication, now: Date): Date[] {
   const dayStart = new Date(now);
   dayStart.setHours(0, 0, 0, 0);
   if (med.endDate && med.endDate.toDate().getTime() < dayStart.getTime()) return [];
@@ -81,6 +87,36 @@ function dosesScheduledToday(med: Medication, now: Date): Date[] {
       return date;
     })
     .filter((date) => date.getTime() >= startsAt);
+} */
+
+function QuickAction({ label, icon, onPress }: QuickActionProps) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={touchTarget.hitSlop}
+      style={({ pressed }) => [
+        styles.action,
+        {
+          borderColor: colors.primary,
+          backgroundColor: pressed ? colors.primarySoft : colors.background,
+        },
+      ]}
+    >
+      <Ionicons
+        name={icon}
+        size={iconSize.md}
+        color={colors.primary}
+        accessibilityElementsHidden
+        importantForAccessibility="no"
+      />
+      <AppText variant="button" color="primary" style={styles.actionLabel}>
+        {label}
+      </AppText>
+    </Pressable>
+  );
 }
 
 async function loadHome(ctx: FamilyContext | null): Promise<HomeData> {
@@ -93,20 +129,8 @@ async function loadHome(ctx: FamilyContext | null): Promise<HomeData> {
   const ownId = ownMember?.memberId;
   if (!isCaregiver && !ownId) return EMPTY;
 
-  /* const tag = <T,>(name: string, p: Promise<T>) =>
-  p.catch((e) => {
-    console.log(`DENIED: ${name}`, e?.code);
-    throw e;
-  }); */
-
   // Dependents may only read their own data (security rules), so they use the single-member queries.
   const [members, medications, appointments] = await Promise.all([
-    /* tag("members", isCaregiver ? getFamilyMembers(familyId) : Promise.resolve(ownMember ? [ownMember] : [])),
-    tag("medications", isCaregiver
-      ? getMedicationsForFamily(familyId, "active")
-      : getMedicationsForMember(familyId, ownId as string, "active")),
-    tag("appointments", getTodaysAppointments(familyId, isCaregiver ? undefined : ownId)), */
-
     isCaregiver ? getFamilyMembers(familyId) : Promise.resolve(ownMember ? [ownMember] : []),
     isCaregiver
       ? getMedicationsForFamily(familyId, "active")
@@ -170,7 +194,7 @@ async function loadHome(ctx: FamilyContext | null): Promise<HomeData> {
 
 export default function HomeScreen() {
   const router = useRouter();
-  const toast = useToast();
+  //const toast = useToast();
   const { colors } = useTheme();
   const { familyContext } = useAuth();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -202,7 +226,10 @@ export default function HomeScreen() {
     return `${who} — ${text}`;
   }
 
-  const comingSoon = () => toast.show("This is coming soon.", "info");
+  //const comingSoon = () => toast.show("This is coming soon.", "info");
+  // Caregivers: with one person selected the add forms open with "For" pre-filled.
+  // Dependents: the forms always use their own profile.
+  const addParams = isCaregiver && selectedId ? { memberId: selectedId } : {};
 
   return (
     <Screen edges={["left", "right"]}>
@@ -335,8 +362,8 @@ export default function HomeScreen() {
             <AppText variant="label" header>
               Quick actions
             </AppText>
-            {/* TODO: route to the add forms as they are built. */}
-            <View style={styles.actions}>
+
+            {/* <View style={styles.actions}>
               <View style={styles.action}>
                 <Button label="Add medication" variant="secondary" icon="medkit-outline" onPress={() => router.push("/medication-form")} />
               </View>
@@ -346,6 +373,24 @@ export default function HomeScreen() {
               <View style={styles.action}>
                 <Button label="Add reading" variant="secondary" icon="heart-outline" onPress={() => router.push("/health-form")} />
               </View>
+            </View>
+          </View> */}
+            <View style={styles.actions}>
+              <QuickAction
+                label="Add medication"
+                icon="medkit-outline"
+                onPress={() => router.push({ pathname: "/medication-form", params: addParams })}
+              />
+              <QuickAction
+                label="Add appointment"
+                icon="calendar-outline"
+                onPress={() => router.push({ pathname: "/appointment-form", params: addParams })}
+              />
+              <QuickAction
+                label="Log reading"
+                icon="heart-outline"
+                onPress={() => router.push({ pathname: "/health-form", params: addParams })}
+              />
             </View>
           </View>
         </>
@@ -378,5 +423,18 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   suggestedHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  action: { flexGrow: 1, flexBasis: 150 },
+  action: {
+    flexShrink: 1,
+    maxWidth: "100%",
+    minHeight: touchTarget.min + 4,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    borderWidth: borderWidth.medium,
+    borderRadius: radius.md,
+  },
+  actionLabel: { flexShrink: 1, textAlign: "center" },
 });

@@ -41,7 +41,7 @@ function InfoRow({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: s
 export default function AppointmentDetailScreen() {
   const router = useRouter();
   const toast = useToast();
-  const { familyContext } = useAuth();
+  const { user, familyContext } = useAuth();
   const { appointmentId } = useLocalSearchParams<{ appointmentId: string }>();
   const familyId = familyContext?.family.familyId;
   const ownMember = familyContext?.ownMember;
@@ -91,7 +91,7 @@ export default function AppointmentDetailScreen() {
   }
 
   const footer =
-    appointment && upcoming && isCaregiver ? (
+    appointment && upcoming ? (
       <View style={styles.footer}>
         <View style={styles.flex}>
           <Button
@@ -127,9 +127,9 @@ export default function AppointmentDetailScreen() {
             <AppText variant="h2" header style={styles.center}>
               {appointment.title}
             </AppText>
-            {data.member && (
+            {isCaregiver && data.member && (
               <View style={styles.row}>
-                <Avatar name={data.member.name} size={24} photoUrl={data.member.photoUrl} />
+                <Avatar id={data.member.memberId} name={data.member.name} size={24} photoUrl={data.member.photoUrl} />
                 <AppText variant="label">
                   {data.member.memberId === ownMember?.memberId ? "You" : data.member.name}
                 </AppText>
@@ -155,6 +155,12 @@ export default function AppointmentDetailScreen() {
               />
             )}
           </Card>
+
+          {appointment.createdBy ? (
+            <AppText variant="caption" color="textSecondary" style={styles.addedBy}>
+              {`Added by: ${appointment.createdBy === user?.userId ? "You" : (appointment.createdByName ?? "A family member")}`}
+            </AppText>
+          ) : null}
 
           {appointment.notes ? (
             <View style={styles.section}>
@@ -185,6 +191,7 @@ export default function AppointmentDetailScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { textAlign: "center" },
+  addedBy: { textAlign: "right" },
   heading: { alignItems: "center", gap: spacing.sm },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   info: { gap: spacing.sm },

@@ -60,7 +60,8 @@ export default function FamilyMembersScreen() {
                 <ListRow
                   label={`${m.name}${you}`}
                   subtitle={subtitle}
-                  leading={<Avatar name={m.name} photoUrl={m.photoUrl} />}
+                  //leading={<Avatar name={m.name} photoUrl={m.photoUrl} />}
+                  leading={<Avatar id={m.memberId} name={m.name} photoUrl={m.photoUrl} />}
                   // Your own row has no detail screen; edit it from Profile settings.
                   onPress={
                     isYou

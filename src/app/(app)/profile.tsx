@@ -53,7 +53,7 @@ export default function ProfileScreen() {
       <Stack.Screen options={{ headerShown: true, title: "Profile settings" }} />
 
       <View style={styles.identity}>
-        <Avatar name={ownMember?.name ?? "?"} size={80} photoUrl={ownMember?.photoUrl} />
+        <Avatar id={ownMember?.memberId} name={ownMember?.name ?? "?"} size={80} photoUrl={ownMember?.photoUrl} />
         <AppText variant="h3" header>
           {ownMember?.name ?? "Your profile"}
         </AppText>

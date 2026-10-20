@@ -47,10 +47,20 @@ export default function MemberDetailScreen() {
     if (!data || !family || !member) return [];
     const nameOf = (userId: string) =>
       data.members.find((m) => m.linkedUserId === userId)?.name ?? "Family member";
-    const rows: { key: string; name: string; subtitle: string }[] = [];
+    const memberIdOf = (userId: string) =>
+      data.members.find((m) => m.linkedUserId === userId)?.memberId;
+
+    const rows: { key: string; name: string; subtitle: string; memberId?: string }[] = [];
+
     if (linked && member.linkedUserId) {
-      rows.push({ key: "own", name: member.name, subtitle: "Own account" });
+      rows.push({
+        key: "own",
+        name: member.name,
+        subtitle: "Own account",
+        memberId: member.memberId,
+      });
     }
+
     data.accessList
       .filter((a) => a.accessRole === "caregiver" && a.userId !== member.linkedUserId)
       .sort((a, b) => {
@@ -65,6 +75,7 @@ export default function MemberDetailScreen() {
           key: a.accessId,
           name: `${nameOf(a.userId)}${you}`,
           subtitle: isOwner ? "Owner" : "Caregiver · Full access",
+          memberId: memberIdOf(a.userId),
         });
       });
     return rows;
@@ -88,7 +99,7 @@ export default function MemberDetailScreen() {
       ) : (
         <>
           <View style={styles.identity}>
-            <Avatar name={member.name} size={80} photoUrl={member.photoUrl} />
+            <Avatar id={member.memberId} name={member.name} size={80} photoUrl={member.photoUrl} />
             <AppText variant="h3" header>
               {member.name}
             </AppText>
@@ -133,7 +144,7 @@ export default function MemberDetailScreen() {
               <ListRow
                 label={r.name}
                 subtitle={r.subtitle}
-                leading={<Avatar name={r.name} />}
+                leading={<Avatar name={r.name} id={r.memberId} />}
               />
             </Card>
           ))}
