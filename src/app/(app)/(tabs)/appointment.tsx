@@ -3,7 +3,7 @@ import { AppText } from "@/components/AppText";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { CardDetail, CardMenuButton, ItemCard } from "@/components/ItemCard";
+import { CardDetail, CardTag, ItemCard } from "@/components/ItemCard";
 import { MemberSelector } from "@/components/MemberSelector";
 import { Screen } from "@/components/Screen";
 import { useToast } from "@/components/Toast";
@@ -20,7 +20,7 @@ import { FamilyContext, getFamilyMembers } from "@/services/familyService";
 import { deleteRemindersForEntity, getRemindersForEntity } from "@/services/reminderService";
 import type { Appointment, AppointmentType } from "@/types/Appointment";
 import type { FamilyMember } from "@/types/FamilyMember";
-import { formatWhen } from "@/utils/appointment";
+import { formatSpokenWhen, formatWhen } from "@/utils/appointment";
 import { firstName } from "@/utils/family";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -109,6 +109,9 @@ async function loadAppointments(ctx: FamilyContext | null): Promise<AppointmentD
   return { members: sortedMembers, hasAppointments: items.length > 0, today, upcoming };
 }
 
+/** "for Sister" / "for you". Undefined for dependents, who only ever see their own items. */
+const forWhom = (label?: string) => (label ? (label === "You" ? "for you" : `for ${label}`) : undefined);
+
 interface AppointmentCardProps {
   item: AppointmentItem;
   /** Shown for caregivers only; dependents only ever see their own appointments. */
@@ -122,37 +125,58 @@ interface AppointmentCardProps {
 /** One appointment. Decides the menu and detail lines; ItemCard draws the layout. */
 function AppointmentCard({ item, member, memberLabel, canManage, onOpen, onMenu }: AppointmentCardProps) {
   const { appointment, hasReminder } = item;
-  const when = formatWhen(appointment.scheduledAt.toDate());
-  const typeLabel = appointment.type === "vaccination" ? "Vaccination" : "Appointment";
+  const at = appointment.scheduledAt.toDate();
+  // Name first when spoken, so a screen reader user hears what it is before when it is.
   const spoken = [
-    memberLabel,
-    typeLabel,
-    when,
     appointment.title,
+    forWhom(memberLabel),
+    appointment.type === "vaccination" ? "vaccination" : undefined,
+    formatSpokenWhen(at),
     appointment.location,
-    hasReminder ? "Reminder set" : undefined,
+    hasReminder ? "reminder set" : undefined,
   ]
     .filter(Boolean)
     .join(", ");
 
-  const meta =
+  /* const meta =
     appointment.location || hasReminder ? (
       <>
         {appointment.location ? <CardDetail icon="location-outline" text={appointment.location} /> : null}
         {hasReminder ? <CardDetail icon="notifications-outline" text="Reminder set" tone="success" /> : null}
       </>
-    ) : undefined;
+    ) : undefined; */
+
+  const meta = appointment.location ? (
+    <CardDetail icon="location-outline" text={appointment.location} />
+  ) : undefined;
+
+  // Top-right slot, where medication shows "Missed": the reminder tag, then the menu.
+  /* const right =
+    hasReminder || canManage ? (
+    <View style={styles.rightSlot}>
+      {hasReminder ? <CardTag icon="notifications-outline" label="Reminder set" tone="success" /> : null}
+      {canManage ? (
+        <CardMenuButton label={`More options for ${appointment.title}`} onPress={onMenu} />
+      ) : null}
+    </View>
+  ) : undefined;
+ */
+
+  const right = hasReminder ? (
+    <CardTag icon="notifications-outline" label="Reminder set" tone="success" />
+  ) : undefined;
 
   return (
     <ItemCard
       member={member}
       memberLabel={memberLabel}
-      right={
+      /* right={
         canManage ? (
           <CardMenuButton label={`More options for ${appointment.title}`} onPress={onMenu} />
         ) : undefined
-      }
-      when={when}
+      } */
+      right={right}
+      when={formatWhen(at)}
       title={appointment.title}
       meta={meta}
       spoken={spoken}
@@ -170,7 +194,7 @@ interface SuggestionCardProps {
   onDismiss: () => void;
 }
 
-/** One AI suggestion. Not tappable; the Accept / Dismiss buttons are the actions. */
+/** One AI suggestion. Not tappable; the Dismiss / Accept buttons are the actions. */
 function SuggestionCard({ suggestion, member, memberLabel, onAccept, onDismiss }: SuggestionCardProps) {
   return (
     <ItemCard
@@ -178,19 +202,11 @@ function SuggestionCard({ suggestion, member, memberLabel, onAccept, onDismiss }
       memberLabel={memberLabel}
       when={suggestion.when}
       title={suggestion.title}
-      spoken={[memberLabel, "AI-assisted suggestion", suggestion.when, suggestion.title]
+      spoken={[suggestion.title, forWhom(memberLabel), "AI-assisted suggestion", suggestion.when]
         .filter(Boolean)
         .join(", ")}
       footer={
         <View style={styles.actions}>
-          <View style={styles.flex}>
-            <Button
-              label="Accept"
-              variant="secondary"
-              onPress={onAccept}
-              accessibilityHint={`Adds ${suggestion.title} as an appointment`}
-            />
-          </View>
           <View style={styles.flex}>
             <Button
               label="Dismiss"
@@ -198,6 +214,14 @@ function SuggestionCard({ suggestion, member, memberLabel, onAccept, onDismiss }
               tone="danger"
               onPress={onDismiss}
               accessibilityHint="Hides this suggestion"
+            />
+          </View>
+          <View style={styles.flex}>
+            <Button
+              label="Accept"
+              variant="secondary"
+              onPress={onAccept}
+              accessibilityHint={`Adds ${suggestion.title} as an appointment`}
             />
           </View>
         </View>
@@ -303,7 +327,6 @@ export default function AppointmentScreen() {
               item={item}
               member={who.member}
               memberLabel={who.label}
-              //canManage={!!isCaregiver}
               canManage
               onOpen={() => openDetail(item.appointment)}
               onMenu={() => openMenu(item.appointment)}
@@ -446,6 +469,7 @@ const styles = StyleSheet.create({
   suggestedHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   actions: { flexDirection: "row", gap: spacing.md },
+  rightSlot: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   fabSpace: { height: layout.fabSize + spacing.lg },
   fab: {
     position: "absolute",

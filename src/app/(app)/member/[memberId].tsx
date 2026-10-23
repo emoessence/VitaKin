@@ -15,8 +15,10 @@ import {
   getFamilyMember,
   getFamilyMembers,
 } from "@/services/familyService";
+import { createInvite, getInviteErrorMessage } from "@/services/inviteService";
 import { formatDate } from "@/utils/date";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 export default function MemberDetailScreen() {
@@ -27,6 +29,7 @@ export default function MemberDetailScreen() {
   const family = familyContext?.family;
   const myUserId = familyContext?.access.userId;
   const isCaregiver = familyContext?.access.accessRole === "caregiver";
+  const [inviting, setInviting] = useState(false);
 
   const { data, loading, error, reload } = useFocusLoad(async () => {
     if (!family || !isCaregiver) return null;
@@ -40,6 +43,28 @@ export default function MemberDetailScreen() {
 
   const member = data?.member;
   const linked = member?.linkStatus === "linked" && !!member.linkedUserId;
+  const pending = member?.linkStatus === "pending";
+
+  async function handleInvite() {
+    if (!family || !member) return;
+    setInviting(true);
+    try {
+      const { code, expiresAt } = await createInvite({
+        familyId: family.familyId,
+        role: "dependent",
+        memberId: member.memberId,
+      });
+      router.push({
+        pathname: "/invite-code",
+        params: { code, expiresAt: String(expiresAt), name: member.name },
+      });
+    } catch (e) {
+      console.error("createInvite failed:", e);
+      toast.show(getInviteErrorMessage(e), "error");
+    } finally {
+      setInviting(false);
+    }
+  }
   const comingSoon = () => toast.show("This is coming soon.", "info");
 
   // Who can see this member's data: their own account (if linked), then caregivers, owner first.
@@ -127,6 +152,16 @@ export default function MemberDetailScreen() {
               variant="secondary"
               icon="pencil"
               onPress={() => router.push({ pathname: "/member-form", params: { memberId } })}
+            />
+          )}
+          {!linked && (
+            <Button
+              label={pending ? "Create new invite code" : "Link their account"}
+              variant="secondary"
+              icon="link-outline"
+              loading={inviting}
+              onPress={handleInvite}
+              accessibilityHint="Creates a code this person uses to join and link their account"
             />
           )}
           <Button

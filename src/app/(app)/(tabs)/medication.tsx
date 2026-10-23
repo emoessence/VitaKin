@@ -161,7 +161,11 @@ function DoseCard({ item, member, memberLabel, canManage, busy, onOpen, onMarkTa
   const when = `Today, ${formatTime(time)}`;
   const statusLabel = missed ? "Missed" : status === "taken" ? "Taken" : "Upcoming";
   const detailLine = describeMedicationLine(medication);
-  const spoken = [memberLabel, statusLabel, when, title, detailLine].filter(Boolean).join(", ");
+  // Name first, so a screen reader user knows what the item is before when it is.
+  const who = memberLabel ? (memberLabel === "You" ? "for you" : `for ${memberLabel}`) : undefined;
+  const spoken = [title, who, statusLabel.toLowerCase(), when, detailLine?.replace(" · ", ", ")]
+    .filter(Boolean)
+    .join(", ");
 
   const right = missed ? (
     <CardTag icon="close-circle" label="Missed" tone="error" />

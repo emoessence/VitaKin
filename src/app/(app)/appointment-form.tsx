@@ -45,12 +45,12 @@ function HeaderClose({ onPress }: { onPress: () => void }) {
  * One form for two cases:
  *  - add (no appointmentId): optional ?memberId= preselects who it is for.
  *    ?title=, ?type= and ?source=ai_suggested prefill it from an accepted AI suggestion (FR10).
- *  - edit (appointmentId): caregiver edits an upcoming appointment; "for" is fixed
+ *  - edit (appointmentId): edits an upcoming appointment (caregivers: anyone's; dependents: their own); "for" is fixed
  */
 export default function AppointmentFormScreen() {
   const router = useRouter();
   const toast = useToast();
-  const { familyContext } = useAuth();
+  const { user, familyContext } = useAuth();
   const {
     appointmentId,
     memberId: presetMemberId,
@@ -69,7 +69,7 @@ export default function AppointmentFormScreen() {
   const ownMember = familyContext?.ownMember;
   const isCaregiver = familyContext?.access.accessRole === "caregiver";
   const editing = !!appointmentId;
-  const allowed = !!familyId && (editing ? isCaregiver : true);
+  const allowed = !!familyId;
 
   const [ready, setReady] = useState(false);
   const [blocked, setBlocked] = useState<string | null>(null);
@@ -104,6 +104,10 @@ export default function AppointmentFormScreen() {
           appt = await getAppointment(appointmentId);
           if (!appt || appt.familyId !== familyId) {
             if (active) setBlocked("This appointment could not be found.");
+            return;
+          }
+          if (!isCaregiver && appt.memberId !== ownMember?.memberId) {
+            if (active) setBlocked("You can only edit your own appointments.");
             return;
           }
           if (appt.status !== "upcoming") {
@@ -161,8 +165,12 @@ export default function AppointmentFormScreen() {
     [remind]
   );
 
+  //clear field errors live
+  const clearError = (key: string) =>
+  setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
+
   async function handleSave() {
-    if (!familyId) return;
+    if (!familyId || !user) return;
 
     const next: Record<string, string | undefined> = {
       member: memberId ? undefined : "Choose who this is for.",
@@ -204,6 +212,8 @@ export default function AppointmentFormScreen() {
           location,
           notes,
           source: presetSource === "ai_suggested" ? "ai_suggested" : "manual",
+          createdBy: user.userId,
+          createdByName: ownMember?.name ?? "",
         });
       }
       if (saved) {
@@ -241,7 +251,7 @@ export default function AppointmentFormScreen() {
       />
 
       {!allowed ? (
-        <Banner tone="error" message="Only caregivers can edit appointments." />
+        <Banner tone="error" message="Your family group could not be loaded." />
       ) : blocked ? (
         <Banner tone="error" message={blocked} />
       ) : !ready ? null : (
@@ -260,16 +270,16 @@ export default function AppointmentFormScreen() {
                 placeholder="Choose family member"
                 options={memberOptions}
                 value={memberId}
-                onChange={setMemberId}
+                onChange={(v) => { setMemberId(v); clearError("member"); }}
                 error={errors.member}
               />
             ))}
 
           <TextField
             label="Title"
-            placeholder="Medical appointment"
+            //placeholder="Medical appointment"
             value={title}
-            onChangeText={setTitle}
+            onChangeText={(v) => { setTitle(v); clearError("title"); }}
             autoCapitalize="sentences"
             autoComplete="off"
             error={errors.title}
@@ -293,10 +303,10 @@ export default function AppointmentFormScreen() {
           />
 
           <TextField
-            label="Location"
-            placeholder="Sunway Medical Centre"
+            label="Location (optional)"
+            //placeholder="Sunway Medical Centre"
             value={location}
-            onChangeText={setLocation}
+            onChangeText={setNotes}
             autoCapitalize="words"
             autoComplete="off"
           />
@@ -305,7 +315,7 @@ export default function AppointmentFormScreen() {
 
           <TextField
             label="Notes (optional)"
-            placeholder="Bring results"
+            //placeholder="Bring results"
             value={notes}
             onChangeText={setNotes}
             multiline

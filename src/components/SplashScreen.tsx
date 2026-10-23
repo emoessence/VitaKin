@@ -1,7 +1,8 @@
-import { StatusBar } from "expo-status-bar";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+//src/components/SplashScreen.tsx
 import { spacing } from "@/constants";
 import { useTheme } from "@/context/ThemeContext";
+import { StatusBar } from "expo-status-bar";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { AppText } from "./AppText";
 
 /** Starting screen (Figma): slate background, wordmark and tagline. Shown while the session loads. */

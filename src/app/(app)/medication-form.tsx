@@ -19,12 +19,17 @@ import { dateToTimeString, timeStringToDate } from "@/utils/date";
 import { getServiceErrorMessage } from "@/utils/family";
 import {
   defaultTimes,
+  DoseUnit,
   FOOD_OPTIONS,
   FORM_OPTIONS,
+  formatDosage,
   Frequency,
+  FREQUENCY_OPTIONS,
   frequencyCount,
   frequencyFromCount,
-  FREQUENCY_OPTIONS,
+  parseDosage,
+  unitOptions,
+  UNITS_BY_FORM
 } from "@/utils/medication";
 import { validateName } from "@/utils/validation";
 import { Ionicons } from "@expo/vector-icons";
@@ -62,6 +67,12 @@ export default function MedicationFormScreen() {
   const isCaregiver = familyContext?.access.accessRole === "caregiver";
   const editing = !!medicationId;
   const allowed = !!familyId && (editing ? isCaregiver : true);
+  
+  const startOfToday = () => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  };
 
   const [ready, setReady] = useState(false);
   const [blocked, setBlocked] = useState<string | null>(null);
@@ -72,12 +83,14 @@ export default function MedicationFormScreen() {
     isCaregiver ? (presetMemberId ?? null) : (ownMember?.memberId ?? null)
   );
   const [name, setName] = useState("");
-  const [dosage, setDosage] = useState("");
+  //const [dosage, setDosage] = useState("");
+  const [amount, setAmount] = useState("");
+  const [unit, setUnit] = useState<DoseUnit>("tablet"); 
   const [form, setForm] = useState<MedicationForm>("tablet");
   const [frequency, setFrequency] = useState<Frequency>("twice");
   const [times, setTimes] = useState<Date[]>(defaultTimes("twice"));
   const [food, setFood] = useState<string | null>("After food");
-  const [startDate, setStartDate] = useState<Date | null>(null);
+  const [startDate, setStartDate] = useState<Date | null>(startOfToday);
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -107,12 +120,15 @@ export default function MedicationFormScreen() {
         if (!active) return;
         setMembers(list);
         if (med) {
+          const parsed = parseDosage(med.dosage);
           const sorted = [...med.schedule.times].sort();
           setExisting(med);
           setMemberId(med.memberId);
           setName(med.name);
-          setDosage(med.dosage);
+          //setDosage(med.dosage);
           setForm(med.form ?? "tablet");
+          setAmount(parsed?.amount ?? "");
+          setUnit(parsed?.unit ?? UNITS_BY_FORM[med.form ?? "tablet"][0]);
           setFrequency(frequencyFromCount(sorted.length));
           setTimes(sorted.slice(0, 4).map((t) => timeStringToDate(t)));
           setFood(med.instructions ?? null);
@@ -129,7 +145,6 @@ export default function MedicationFormScreen() {
       active = false;
     };
     // ownMember is read once on load; re-running would overwrite what the user has typed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [familyId, medicationId, isCaregiver, allowed]);
 
   const memberOptions = useMemo(
@@ -147,25 +162,41 @@ export default function MedicationFormScreen() {
     [food]
   );
 
+  //clear field errors live
+  const clearError = (key: string) =>
+  setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
+  const clearTimeErrors = () =>
+  setErrors((e) => ({ ...e, time0: undefined, time1: undefined, time2: undefined, time3: undefined }));
+
   function changeFrequency(next: Frequency) {
     setFrequency(next);
     // Keep times already chosen; fill any new slots with the defaults.
     setTimes((prev) => defaultTimes(next).map((fallback, i) => prev[i] ?? fallback));
+    clearTimeErrors();
   }
 
   function changeTime(index: number, date: Date) {
     setTimes((prev) => prev.map((t, i) => (i === index ? date : t)));
+    clearTimeErrors();
+  }
+
+  function changeForm(next: MedicationForm) {
+    setForm(next);
+    setUnit((prev) => (UNITS_BY_FORM[next].includes(prev) ? prev : UNITS_BY_FORM[next][0]));
+    clearError("dosage"); // if you added clearError earlier
   }
 
   async function handleSave() {
     if (!familyId) return;
     const count = frequencyCount(frequency);
     const activeTimes = times.slice(0, count);
+    const amountNumber = Number(amount.trim().replace(",", "."));
 
     const next: Record<string, string | undefined> = {
       member: memberId ? undefined : "Choose who this is for.",
       name: validateName(name) ? "Enter the medication name." : undefined,
-      dosage: dosage.trim() ? undefined : "Enter the dosage, like 500mg.",
+      //dosage: dosage.trim() ? undefined : "Enter the dosage, like 500mg.",
+      dosage: Number.isFinite(amountNumber) && amountNumber > 0 ? undefined : "Enter an amount, like 1 or 500.",
       startDate: startDate ? undefined : "Choose a start date.",
     };
     activeTimes.forEach((t, i) => {
@@ -189,7 +220,8 @@ export default function MedicationFormScreen() {
       if (existing) {
         await updateMedication(existing.medicationId, {
           name,
-          dosage,
+          //dosage,
+          dosage: formatDosage(String(amountNumber), unit),
           form,
           instructions: food ?? "",
           notes,
@@ -207,7 +239,8 @@ export default function MedicationFormScreen() {
           familyId,
           memberId,
           name,
-          dosage,
+          //dosage,
+          dosage: formatDosage(String(amountNumber), unit),
           form,
           instructions: food ?? undefined,
           notes,
@@ -265,28 +298,28 @@ export default function MedicationFormScreen() {
                 placeholder="Choose family member"
                 options={memberOptions}
                 value={memberId}
-                onChange={setMemberId}
+                onChange={(v) => { setMemberId(v); clearError("member"); }}
                 error={errors.member}
               />
             ))}
 
           <TextField
             label="Medication name"
-            placeholder="e.g. Metformin"
+            //placeholder="e.g. Metformin"
             value={name}
-            onChangeText={setName}
+            onChangeText={(v) => { setName(v); clearError("name"); }}
             autoCapitalize="words"
             autoComplete="off"
             error={errors.name}
           />
 
-          <View style={styles.pair}>
+          {/* <View style={styles.pair}>
             <View style={styles.half}>
               <TextField
                 label="Dosage"
-                placeholder="e.g. 500mg"
+                //placeholder="e.g. 500mg"
                 value={dosage}
-                onChangeText={setDosage}
+                onChangeText={(v) => { setDosage(v); clearError("dosage"); }}
                 autoCapitalize="none"
                 autoComplete="off"
                 error={errors.dosage}
@@ -294,6 +327,25 @@ export default function MedicationFormScreen() {
             </View>
             <View style={styles.half}>
               <Select label="Form" options={FORM_OPTIONS} value={form} onChange={setForm} />
+            </View>
+          </View> */}
+
+          <Select label="Form" options={FORM_OPTIONS} value={form} onChange={changeForm} />
+
+          <View style={styles.pair}>
+            <View style={styles.half}>
+              <TextField
+                label="Amount per dose"
+                placeholder="e.g. 1"
+                value={amount}
+                onChangeText={setAmount}
+                keyboardType="decimal-pad"
+                autoComplete="off"
+                error={errors.dosage}
+              />
+            </View>
+            <View style={styles.half}>
+              <Select label="Unit" options={unitOptions(form)} value={unit} onChange={setUnit} />
             </View>
           </View>
 
@@ -320,16 +372,16 @@ export default function MedicationFormScreen() {
 
           <DateField
             label="Start date"
-            placeholder="Select start date"
+            //placeholder="Select start date"
             allowFuture
             value={startDate}
-            onChange={setStartDate}
+            onChange={(d) => { setStartDate(d); clearError("startDate"); }}
             error={errors.startDate}
           />
 
           <TextField
             label="Notes (optional)"
-            placeholder="e.g. Take with a full glass of water"
+            //placeholder="e.g. Take with a full glass of water"
             value={notes}
             onChangeText={setNotes}
             multiline

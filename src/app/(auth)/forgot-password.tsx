@@ -1,11 +1,12 @@
-import { useRouter } from "expo-router";
-import { useState } from "react";
+//src/app/(auth)/forgot-password.tsx
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
 import { Screen } from "@/components/Screen";
 import { TextField } from "@/components/TextField";
 import { getAuthErrorMessage, sendPasswordReset } from "@/services/authService";
 import { validateEmail } from "@/utils/validation";
+import { useRouter } from "expo-router";
+import { useState } from "react";
 
 /**
  * Figma shows a 3-screen flow (email -> 4-digit code -> new password). Firebase's client SDK only supports

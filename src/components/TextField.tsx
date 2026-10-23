@@ -1,8 +1,9 @@
+//src/components/TextField.tsx
+import { borderWidth, iconSize, radius, spacing, touchTarget } from "@/constants";
+import { useTheme } from "@/context/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, TextInputProps, View } from "react-native";
-import { borderWidth, iconSize, radius, spacing, touchTarget } from "@/constants";
-import { useTheme } from "@/context/ThemeContext";
 import { AppText } from "./AppText";
 
 interface Props extends Omit<TextInputProps, "style"> {

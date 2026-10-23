@@ -21,11 +21,12 @@ export type ToastTone = "success" | "error" | "info";
 interface ToastItem {
   id: number;
   message: string;
+  description?: string;
   tone: ToastTone;
 }
 
 interface ToastApi {
-  show: (message: string, tone?: ToastTone) => void;
+  show: (message: string, tone?: ToastTone, description?: string) => void;
 }
 
 const ToastContext = createContext<ToastApi | null>(null);
@@ -55,13 +56,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToast(null);
   }, []);
 
-  const show = useCallback((message: string, tone: ToastTone = "success") => {
+  const show = useCallback((message: string, tone: ToastTone = "success", description?: string) => {
     clearTimer();
-    setToast({ id: Date.now(), message, tone });
-    AccessibilityInfo.announceForAccessibility(message);
+    setToast({ id: Date.now(), message, description, tone });
+    AccessibilityInfo.announceForAccessibility(description ? `${message}. ${description}` : message);
     timer.current = setTimeout(() => setToast(null), DURATION_MS);
   }, []);
-
+  
   useEffect(() => {
     if (!toast) return;
     if (reducedMotion) {
@@ -103,13 +104,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {toast && (
         <View
           pointerEvents="box-none"
-          style={[styles.host, { bottom: insets.bottom + spacing.md }]}
+          style={[styles.host, { top: insets.top + spacing.sm }]}
         >
           <Animated.View style={{ opacity }}>
             <Pressable
               onPress={dismiss}
               accessibilityRole="alert"
-              accessibilityLabel={toast.message}
+              //accessibilityLabel={toast.message}
+              // Pressable accessibilityLabel
+              accessibilityLabel={toast.description ? `${toast.message}. ${toast.description}` : toast.message}
               accessibilityHint="Double tap to dismiss"
               style={[styles.box, { backgroundColor: background, borderColor: accent }]}
             >
@@ -120,7 +123,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 accessibilityElementsHidden
                 importantForAccessibility="no"
               />
-              <AppText style={styles.text}>{toast.message}</AppText>
+              {/* <AppText style={styles.text}>{toast.message}</AppText> */}
+              <View style={styles.text}>
+                <AppText variant={toast.description ? "label" : "body"} style={{ color: accent }}>
+                  {toast.message}
+                </AppText>
+                {toast.description ? <AppText>{toast.description}</AppText> : null}
+              </View>
               <Ionicons
                 name="close"
                 size={iconSize.sm}

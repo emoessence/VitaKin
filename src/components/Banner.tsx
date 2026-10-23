@@ -1,7 +1,8 @@
-import { Ionicons } from "@expo/vector-icons";
-import { StyleSheet, View } from "react-native";
+//src/components/Banner.tsx
 import { borderWidth, iconSize, radius, spacing } from "@/constants";
 import { useTheme } from "@/context/ThemeContext";
+import { Ionicons } from "@expo/vector-icons";
+import { StyleSheet, View } from "react-native";
 import { AppText } from "./AppText";
 
 interface Props {

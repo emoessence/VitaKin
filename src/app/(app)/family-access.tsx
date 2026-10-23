@@ -6,13 +6,16 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { ListRow } from "@/components/ListRow";
 import { Screen } from "@/components/Screen";
+import { useToast } from "@/components/Toast";
 import { useAuth } from "@/context/AuthContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
 import { getFamilyAccessList, getFamilyMembers, isFamilyCreator } from "@/services/familyService";
+import { createInvite, getInviteErrorMessage } from "@/services/inviteService";
 import type { FamilyAccess } from "@/types/FamilyAccess";
 import type { FamilyMember } from "@/types/FamilyMember";
 import { accessSubtitle, findOwner, groupTitle } from "@/utils/family";
-import { Stack } from "expo-router";
+import { Stack, useRouter } from "expo-router";
+import { useState } from "react";
 import { ActivityIndicator } from "react-native";
 
 /**
@@ -21,12 +24,28 @@ import { ActivityIndicator } from "react-native";
  * Invite / change role / remove are later work (need a Cloud Function to look users up by email).
  */
 export default function FamilyAccessScreen() {
+  const router = useRouter();
+  const toast = useToast();
   const { familyContext } = useAuth();
+  const [inviting, setInviting] = useState(false);
   const family = familyContext?.family;
   const access = familyContext?.access;
   const isCaregiver = access?.accessRole === "caregiver";
   const creator = !!family && !!access && isFamilyCreator(family, access.userId);
 
+  async function handleInvite() {
+    if (!family) return;
+    setInviting(true);
+    try {
+      const { code, expiresAt } = await createInvite({ familyId: family.familyId, role: "caregiver" });
+      router.push({ pathname: "/invite-code", params: { code, expiresAt: String(expiresAt) } });
+    } catch (e) {
+      toast.show(getInviteErrorMessage(e), "error");
+    } finally {
+      setInviting(false);
+    }
+  }
+  
   const { data, loading, error, reload } = useFocusLoad(async () => {
     if (!family || !access) return null;
     let accessList: FamilyAccess[] = [access];
@@ -113,11 +132,11 @@ export default function FamilyAccessScreen() {
                 variant="secondary"
                 icon="add"
                 disabled
-                onPress={() => undefined}
-                accessibilityHint="Not available yet"
+                onPress={handleInvite}
+                accessibilityHint="Creates a code to share with a new caregiver"
               />
               <AppText variant="caption" color="textSecondary">
-                Inviting caregivers is coming soon.
+                {`To change access, contact ${ownerName ? `${ownerName} (the family group owner)` : "the family group owner"}.`}
               </AppText>
             </>
           ) : (

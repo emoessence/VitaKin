@@ -11,19 +11,11 @@ export const unstable_settings = { initialRouteName: "(tabs)" };
  * itself with <Stack.Screen options={{ headerShown: true, title }} />.
  */
 export default function AppLayout() {
-  console.log("AppLayout mounted");
-
   const options = useStackOptions();
-
-  console.log("Stack options created");
   
   return (
     <Stack screenOptions={{ ...options, headerShown: false }}>
-      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="(tabs)" options={{ title: "Home" }} />
     </Stack>
   );
 }
-
-/* export default function AppLayout() {
-  return <Stack screenOptions={{ headerShown: false }} />;
-} */

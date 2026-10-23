@@ -17,4 +17,6 @@ export interface Appointment {
   status: AppointmentStatus;
   source: AppointmentSource; // "ai_suggested" = accepted AI recommendation (FR10)
   createdAt: Timestamp;
+  createdBy: String;
+  createdByName?: String;
 }

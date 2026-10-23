@@ -1,9 +1,8 @@
 //src/app/(app)/(tabs)/health.tsx
 import { AppText } from "@/components/AppText";
-import { Avatar } from "@/components/Avatar";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
-import { Card } from "@/components/Card";
+import { CardDetail, CardTag, ItemCard } from "@/components/ItemCard";
 import { MemberSelector } from "@/components/MemberSelector";
 import { Screen } from "@/components/Screen";
 import { borderWidth, iconSize, layout, radius, spacing } from "@/constants";
@@ -28,18 +27,13 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
-interface MemberReadings {
-  member: FamilyMember;
-  /** Latest reading per indicator, in INDICATOR_ORDER. Indicators with no reading are left out. */
+interface HealthData {
+  members: FamilyMember[];
+  /** Latest reading per member per indicator. Combinations with no reading are left out. */
   readings: HealthRecord[];
 }
 
-interface HealthData {
-  members: FamilyMember[];
-  groups: MemberReadings[];
-}
-
-const EMPTY: HealthData = { members: [], groups: [] };
+const EMPTY: HealthData = { members: [], readings: [] };
 
 const DIRECTION_ICON: Record<ReadingDirection, keyof typeof Ionicons.glyphMap> = {
   up: "arrow-up",
@@ -65,95 +59,53 @@ async function loadHealth(ctx: FamilyContext | null): Promise<HealthData> {
     return a.name.localeCompare(b.name);
   });
 
-  const groups = await Promise.all(
-    sortedMembers.map(async (member) => {
-      const latest = await Promise.all(
-        INDICATOR_ORDER.map((type) => getLatestHealthRecord(familyId, member.memberId, type))
-      );
-      return { member, readings: latest.filter((r): r is HealthRecord => r !== null) };
-    })
+  const latest = await Promise.all(
+    sortedMembers.flatMap((member) =>
+      INDICATOR_ORDER.map((type) => getLatestHealthRecord(familyId, member.memberId, type))
+    )
   );
 
-  return { members: sortedMembers, groups };
+  return { members: sortedMembers, readings: latest.filter((r): r is HealthRecord => r !== null) };
 }
 
 interface ReadingCardProps {
   record: HealthRecord;
-  /** Caregivers only; dependents only ever see their own readings. */
-  memberName?: string;
+  /** Shown for caregivers only; dependents only ever see their own readings. */
+  member?: FamilyMember;
+  memberLabel?: string;
   onOpen: () => void;
 }
 
-/** One indicator's latest reading. Local to this screen: it is the only place this layout is used. */
-function ReadingCard({ record, memberName, onOpen }: ReadingCardProps) {
-  const { colors } = useTheme();
+/** One reading. Decides the status, tag and detail line; ItemCard draws the layout. */
+function ReadingCard({ record, member, memberLabel, onOpen }: ReadingCardProps) {
   const status = classifyReading(record);
   const attention = status.level === "attention";
-  const title = INDICATOR_LABELS[record.type];
   const value = formatReading(record);
   const when = formatReadingTime(record);
   const statusLabel = attention ? "Attention" : "Normal";
-  const tone = attention ? colors.warning : colors.success;
-  const spoken = [memberName, title, statusLabel, value, when, status.note].filter(Boolean).join(", ");
+  const spoken = [memberLabel, INDICATOR_LABELS[record.type], statusLabel, value, when, status.note]
+    .filter(Boolean)
+    .join(", ");
 
   return (
-    <Card
-      style={
-        attention
-          ? { backgroundColor: colors.warningSoft, borderColor: colors.warning, borderWidth: borderWidth.medium }
-          : undefined
+    <ItemCard
+      member={member}
+      memberLabel={memberLabel}
+      tone={attention ? "warning" : "default"}
+      right={
+        <CardTag
+          icon={attention ? "warning-outline" : "checkmark"}
+          label={statusLabel}
+          tone={attention ? "warning" : "success"}
+        />
       }
-    >
-      <Pressable
-        onPress={onOpen}
-        accessibilityRole="button"
-        accessibilityLabel={spoken}
-        accessibilityHint="Opens the trend and recent readings"
-        style={styles.cardBody}
-      >
-        <View style={styles.spread}>
-          <AppText variant="label" style={styles.flex}>
-            {title}
-          </AppText>
-          <View style={styles.row}>
-            <Ionicons
-              name={attention ? "warning-outline" : "checkmark"}
-              size={iconSize.sm}
-              color={tone}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
-            <AppText variant="caption" style={{ color: tone, fontWeight: "600" }}>
-              {statusLabel}
-            </AppText>
-          </View>
-        </View>
-
-        <View style={styles.spread}>
-          <AppText variant="bodyLarge" style={styles.flex}>
-            {`${value} · ${when}`}
-          </AppText>
-          <Ionicons
-            name="chevron-forward"
-            size={iconSize.sm}
-            color={colors.textPrimary}
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          />
-        </View>
-
-        <View style={styles.row}>
-          <Ionicons
-            name={DIRECTION_ICON[status.direction]}
-            size={iconSize.sm}
-            color={colors.textPrimary}
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          />
-          <AppText variant="caption">{status.note}</AppText>
-        </View>
-      </Pressable>
-    </Card>
+      value={value}
+      when={when}
+      meta={<CardDetail icon={DIRECTION_ICON[status.direction]} text={status.note} />}
+      spoken={spoken}
+      accessibilityHint="Opens the trend and recent readings"
+      onOpen={onOpen}
+    />
   );
 }
 
@@ -175,10 +127,19 @@ export default function HealthScreen() {
 
   const health = data ?? EMPTY;
   const selectedMember = health.members.find((m) => m.memberId === selectedId);
-  const groups = health.groups.filter(
-    (g) => g.readings.length > 0 && (!selectedId || g.member.memberId === selectedId)
-  );
-  const hasAnyReading = health.groups.some((g) => g.readings.length > 0);
+  const memberIndex = (memberId: string) => health.members.findIndex((m) => m.memberId === memberId);
+
+  // One section per indicator. Readings that need attention come first, then family order.
+  const sections = INDICATOR_ORDER.map((type) => ({
+    type,
+    items: health.readings
+      .filter((r) => r.type === type && (!selectedId || r.memberId === selectedId))
+      .sort((a, b) => {
+        const rank = (r: HealthRecord) => (classifyReading(r).level === "attention" ? 0 : 1);
+        return rank(a) - rank(b) || memberIndex(a.memberId) - memberIndex(b.memberId);
+      }),
+  })).filter((s) => s.items.length > 0);
+  const hasAnyReading = health.readings.length > 0;
 
   const openDetail = (record: HealthRecord) =>
     router.push({ pathname: "/health-detail", params: { memberId: record.memberId, type: record.type } });
@@ -186,8 +147,14 @@ export default function HealthScreen() {
   const openAdd = () =>
     router.push({ pathname: "/health-form", params: selectedId ? { memberId: selectedId } : {} });
 
-  function nameOf(member: FamilyMember): string {
-    return member.memberId === ownId ? "You" : firstName(member.name);
+  function whoOf(memberId: string) {
+    const member = health.members.find((m) => m.memberId === memberId);
+    const label = isCaregiver
+      ? memberId === ownId
+        ? "You"
+        : firstName(member?.name ?? "Family member")
+      : undefined;
+    return { member, label };
   }
 
   return (
@@ -217,28 +184,27 @@ export default function HealthScreen() {
           </>
         ) : (
           <>
-            {groups.map(({ member, readings }) => (
-              <View key={member.memberId} style={styles.section}>
-                {isCaregiver && (
-                  <View style={styles.row}>
-                    <Avatar name={member.name} size={24} photoUrl={member.photoUrl} />
-                    <AppText variant="label" header>
-                      {nameOf(member)}
-                    </AppText>
-                  </View>
-                )}
-                {readings.map((record) => (
-                  <ReadingCard
-                    key={record.recordId}
-                    record={record}
-                    memberName={isCaregiver ? nameOf(member) : undefined}
-                    onOpen={() => openDetail(record)}
-                  />
-                ))}
+            {sections.map(({ type, items }) => (
+              <View key={type} style={styles.section}>
+                <AppText variant="label" header>
+                  {INDICATOR_LABELS[type]}
+                </AppText>
+                {items.map((record) => {
+                  const who = whoOf(record.memberId);
+                  return (
+                    <ReadingCard
+                      key={record.recordId}
+                      record={record}
+                      member={who.member}
+                      memberLabel={who.label}
+                      onOpen={() => openDetail(record)}
+                    />
+                  );
+                })}
               </View>
             ))}
 
-            {groups.length === 0 && (
+            {sections.length === 0 && (
               <AppText color="textSecondary">
                 {selectedMember && hasAnyReading
                   ? `No readings for ${firstName(selectedMember.name)} yet. Tap the + button to log one.`
@@ -246,7 +212,7 @@ export default function HealthScreen() {
               </AppText>
             )}
 
-            {groups.length > 0 && (
+            {sections.length > 0 && (
               <View style={styles.row}>
                 <Ionicons
                   name="warning-outline"
@@ -287,8 +253,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   section: { gap: spacing.sm },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  spread: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
-  cardBody: { gap: spacing.sm, minHeight: 48 },
   fabSpace: { height: layout.fabSize + spacing.lg },
   fab: {
     position: "absolute",

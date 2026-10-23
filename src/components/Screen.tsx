@@ -1,9 +1,10 @@
+//src/components/Screen.tsx
+import { iconSize, layout, spacing, touchTarget } from "@/constants";
+import { useTheme } from "@/context/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
 import { ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Edge, SafeAreaView } from "react-native-safe-area-context";
-import { iconSize, layout, spacing, touchTarget } from "@/constants";
-import { useTheme } from "@/context/ThemeContext";
 import { AppText } from "./AppText";
 
 interface Props {

@@ -1,6 +1,4 @@
-import { useRouter } from "expo-router";
-import { useState } from "react";
-import { Text } from "react-native";
+//src/app/(auth)/register.tsx
 import { AppText } from "@/components/AppText";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
@@ -8,16 +6,18 @@ import { Checkbox } from "@/components/Checkbox";
 import { InlineLink } from "@/components/InlineLink";
 import { Screen } from "@/components/Screen";
 import { TextField } from "@/components/TextField";
-import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { getAuthErrorMessage, registerUser } from "@/services/authService";
-import { PASSWORD_MIN_LENGTH, validateEmail, validateName, validateNewPassword } from "@/utils/validation";
+import { PASSWORD_MIN_LENGTH, validateEmail, validateNewPassword } from "@/utils/validation";
+import { useRouter } from "expo-router";
+import { useState } from "react";
+import { Text } from "react-native";
 
 export default function RegisterScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { setPendingName } = useAuth();
-  const [name, setName] = useState("");
+  //const { setPendingName } = useAuth();
+  //const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [agreed, setAgreed] = useState(false);
@@ -29,7 +29,7 @@ export default function RegisterScreen() {
 
   async function handleRegister() {
     const next = {
-      name: validateName(name),
+      //name: validateName(name),
       email: validateEmail(email),
       password: validateNewPassword(password),
       terms: agreed ? undefined : "Agree to the Terms of Service and Privacy Policy to continue.",
@@ -39,12 +39,12 @@ export default function RegisterScreen() {
     if (Object.values(next).some(Boolean)) return;
 
     setLoading(true);
-    setPendingName(name.trim()); // carried to profile setup; User documents have no name field
+    //setPendingName(name.trim()); // carried to profile setup; User documents have no name field
     try {
       await registerUser(email.trim(), password);
       // Route guard sends new accounts to profile setup once AuthContext has loaded.
     } catch (error) {
-      setPendingName(null);
+      //setPendingName(null);
       setFormError(getAuthErrorMessage(error));
       setLoading(false);
     }
@@ -56,7 +56,7 @@ export default function RegisterScreen() {
   return (
     <Screen title="Sign Up" titleAlign="center">
       {formError && <Banner tone="error" message={formError} />}
-      <TextField
+      {/* <TextField
         variant="pill"
         label="Name"
         placeholder="Enter your name"
@@ -67,7 +67,7 @@ export default function RegisterScreen() {
         autoComplete="name"
         textContentType="name"
         error={errors.name}
-      />
+      /> */}
       <TextField
         variant="pill"
         label="Email"

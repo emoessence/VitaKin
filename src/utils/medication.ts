@@ -94,3 +94,47 @@ export function dosesScheduledToday(med: Medication, now: Date): Date[] {
     .map((time) => timeStringToDate(time, now))
     .filter((date) => date.getTime() >= startsAt);
 }
+
+export type DoseUnit = "mg" | "mcg" | "g" | "ml" | "tablet" | "capsule" | "puff" | "drop" | "unit";
+
+const UNIT_LABELS: Record<DoseUnit, { one: string; many: string }> = {
+  mg: { one: "mg", many: "mg" },
+  mcg: { one: "mcg", many: "mcg" },
+  g: { one: "g", many: "g" },
+  ml: { one: "ml", many: "ml" },
+  tablet: { one: "tablet", many: "tablets" },
+  capsule: { one: "capsule", many: "capsules" },
+  puff: { one: "puff", many: "puffs" },
+  drop: { one: "drop", many: "drops" },
+  unit: { one: "unit", many: "units" },
+};
+
+/** First unit in each list is the default when the form changes. */
+export const UNITS_BY_FORM: Record<MedicationForm, DoseUnit[]> = {
+  tablet: ["tablet", "mg", "mcg", "g"],
+  capsule: ["capsule", "mg", "mcg"],
+  liquid: ["ml", "mg", "drop"],
+  injection: ["ml", "unit", "mg", "mcg"],
+  inhaler: ["puff", "mcg"],
+  other: ["unit", "mg", "mcg", "g", "ml", "tablet", "capsule", "puff", "drop"],
+};
+
+export const unitOptions = (form: MedicationForm): Option<DoseUnit>[] =>
+  UNITS_BY_FORM[form].map((u) => ({ value: u, label: UNIT_LABELS[u].many }));
+
+/** "2", "tablet" -> "2 tablets"; "1", "tablet" -> "1 tablet"; "500", "mg" -> "500 mg" */
+export function formatDosage(amount: string, unit: DoseUnit): string {
+  const label = Number(amount) === 1 ? UNIT_LABELS[unit].one : UNIT_LABELS[unit].many;
+  return `${amount} ${label}`;
+}
+
+/** Reads "2 tablets" / "500mg" back into parts. Returns null for older free-text values. */
+export function parseDosage(text: string): { amount: string; unit: DoseUnit } | null {
+  const m = text.trim().match(/^(\d+(?:\.\d+)?)\s*([a-zA-Z]+)$/);
+  if (!m) return null;
+  const word = m[2].toLowerCase();
+  const unit = (Object.keys(UNIT_LABELS) as DoseUnit[]).find(
+    (u) => UNIT_LABELS[u].one === word || UNIT_LABELS[u].many === word
+  );
+  return unit ? { amount: m[1], unit } : null;
+}

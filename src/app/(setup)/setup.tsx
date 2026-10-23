@@ -1,7 +1,8 @@
-import { useState } from "react";
+//src/app/(setup)/setup.tsx
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
 import { DateField } from "@/components/DateField";
+import { InlineLink } from "@/components/InlineLink";
 import { OptionGroup } from "@/components/OptionGroup";
 import { Screen } from "@/components/Screen";
 import { StepProgress } from "@/components/StepProgress";
@@ -9,6 +10,8 @@ import { TextField } from "@/components/TextField";
 import { useAuth } from "@/context/AuthContext";
 import { createFamily, ensureOwnMemberProfile } from "@/services/familyService";
 import { validateDateOfBirth, validateName } from "@/utils/validation";
+import { useRouter } from "expo-router";
+import { useState } from "react";
 
 type CareMode = "caregiver" | "self" | "both";
 
@@ -19,6 +22,7 @@ const CARE_OPTIONS = [
 ] as const;
 
 export default function SetupScreen() {
+  const router = useRouter();
   const { user, familyContext, pendingName, refreshFamily, signOut } = useAuth();
   // Family exists but the own-member write never finished: complete it instead of creating a second family.
   const resuming = !!familyContext && !familyContext.ownMember;
@@ -95,6 +99,13 @@ export default function SetupScreen() {
             error={errors.dob}
           />
           <Button label="Continue" onPress={handleContinue} />
+          {!familyContext && (
+            <InlineLink
+              prefix="Have an invite code?"
+              linkLabel="Join a family"
+              onPress={() => router.push("/join-family")}
+            />
+          )}
         </>
       ) : (
         <>

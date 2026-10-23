@@ -253,5 +253,15 @@ service cloud.firestore {
       allow update: if canUpdateData();
       allow delete: if canDeleteData();
     }
+
+    // ------------------------------------------------------------------
+    // invite
+    // ------------------------------------------------------------------
+    match /invites/{code} { 
+      allow read, write: if false; 
+    }
+    match /inviteAttempts/{uid} { 
+      allow read, write: if false; 
+    }
   }
 }

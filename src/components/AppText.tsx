@@ -1,6 +1,7 @@
-import { Text, TextProps } from "react-native";
+//src/components/AppText.tsx
 import { ColorPalette, TypographyVariant } from "@/constants";
 import { useTheme } from "@/context/ThemeContext";
+import { Text, TextProps } from "react-native";
 
 interface Props extends TextProps {
   variant?: TypographyVariant;

@@ -1,6 +1,7 @@
-import { StyleSheet, View } from "react-native";
+//src/components/StepProgress.tsx
 import { radius, spacing } from "@/constants";
 import { useTheme } from "@/context/ThemeContext";
+import { StyleSheet, View } from "react-native";
 import { AppText } from "./AppText";
 
 interface Props {

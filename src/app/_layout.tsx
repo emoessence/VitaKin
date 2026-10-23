@@ -30,9 +30,6 @@ function RootNavigator() {
   const { status, needsSetup, loadError, retry, signOut } = useAuth();
   const { colors } = useTheme();
 
-  console.log("Auth status:", status);
-console.log("needsSetup:", needsSetup);
-
   if (status === "loading") return <SplashScreen />;
 
   if (status === "error") {

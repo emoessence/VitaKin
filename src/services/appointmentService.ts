@@ -31,6 +31,8 @@ export interface CreateAppointmentInput {
   location?: string;
   notes?: string;
   source?: AppointmentSource; // "ai_suggested" when accepted from an AI recommendation
+  createdBy: string; // userId of the signed-in user
+  createdByName: string; // their display name, stored so others can see who added it
 }
 
 export interface UpdateAppointmentInput {
@@ -71,6 +73,8 @@ export async function createAppointment(
     status: "upcoming" as AppointmentStatus,
     source: input.source ?? "manual",
     createdAt: Timestamp.now(),
+    createdBy: input.createdBy,
+    createdByName: input.createdByName.trim() || undefined,
   });
   await setDoc(ref, appointment);
   return appointment;

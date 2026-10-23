@@ -41,3 +41,9 @@ export function formatWhen(date: Date): string {
   const day = date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
   return `${day} · ${formatTimeOfDay(date)}`;
 }
+
+/** "Thursday 14 August at 2:00 PM" - for screen readers, which can read "·" aloud as "middle dot". */
+export function formatSpokenWhen(date: Date): string {
+  const day = date.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  return `${day} at ${formatTimeOfDay(date)}`;
+}

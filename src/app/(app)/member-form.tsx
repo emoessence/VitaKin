@@ -13,6 +13,7 @@ import { iconSize, spacing, touchTarget } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { addFamilyMember, getFamilyMember, updateFamilyMember } from "@/services/familyService";
+import { createInvite } from "@/services/inviteService";
 import { getServiceErrorMessage, RELATIONSHIP_OPTIONS } from "@/utils/family";
 import { validateDateOfBirth, validateName } from "@/utils/validation";
 import { Ionicons } from "@expo/vector-icons";
@@ -57,6 +58,7 @@ export default function MemberFormScreen() {
   const [name, setName] = useState("");
   const [dob, setDob] = useState<Date | null>(null);
   const [relationship, setRelationship] = useState<string | null>(null);
+  const [accountType, setAccountType] = useState<"managed" | "linked">("managed");
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -117,14 +119,40 @@ export default function MemberFormScreen() {
         });
         if (isOwn) await refreshFamily(); // so the new name shows in Profile settings
         toast.show("Changes saved.");
-      } else {
-        await addFamilyMember({
+      }else{
+        const created = await addFamilyMember({
           familyId,
           name,
           dateOfBirth: dob,
           relationship: relationship ?? "",
           accountType: "dependent",
         });
+        if (accountType === "linked") {
+          // The profile exists now; the invite is a second step that can fail on its own.
+          try {
+            const invite = await createInvite({
+              familyId,
+              role: "dependent",
+              memberId: created.memberId,
+            });
+            toast.show(`${name.trim()} was added to your family.`);
+            router.replace({
+              pathname: "/invite-code",
+              params: {
+                code: invite.code,
+                expiresAt: String(invite.expiresAt),
+                name: name.trim(),
+              },
+            });
+          } catch {
+            toast.show(
+              `${name.trim()} was added, but the invite could not be created. Open their profile to try again.`,
+              "error"
+            );
+            router.back();
+          }
+          return;
+        }
         toast.show(`${name.trim()} was added to your family.`);
       }
       router.back();
@@ -186,7 +214,7 @@ export default function MemberFormScreen() {
             <OptionGroup
               label="Account type"
               value="managed"
-              onChange={() => undefined}
+              onChange={setAccountType}
               options={[
                 {
                   value: "managed",
@@ -196,8 +224,8 @@ export default function MemberFormScreen() {
                 {
                   value: "linked",
                   label: "Linked account",
-                  description: "They log in and manage their own data too. Coming soon.",
-                  disabled: true,
+                  description: "They log in and manage their own data too. You get a code to share.",
+                  disabled: editing,
                 },
               ]}
             />

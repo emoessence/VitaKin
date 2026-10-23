@@ -1,8 +1,9 @@
+//src/components/Checkbox.tsx
+import { borderWidth, iconSize, radius, spacing, touchTarget } from "@/constants";
+import { useTheme } from "@/context/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
 import { ReactNode } from "react";
 import { AccessibilityActionEvent, Pressable, StyleSheet, View } from "react-native";
-import { borderWidth, iconSize, radius, spacing, touchTarget } from "@/constants";
-import { useTheme } from "@/context/ThemeContext";
 import { AppText } from "./AppText";
 
 interface Props {

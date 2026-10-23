@@ -1,6 +1,7 @@
-import { Pressable, StyleSheet } from "react-native";
+//src/components/InlineLink.tsx
 import { spacing, touchTarget } from "@/constants";
 import { useTheme } from "@/context/ThemeContext";
+import { Pressable, StyleSheet } from "react-native";
 import { AppText } from "./AppText";
 
 interface Props {

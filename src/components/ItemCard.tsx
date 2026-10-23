@@ -18,12 +18,17 @@ interface Props {
   memberLabel?: string;
   /** Top-right slot: a <CardTag> or a <CardMenuButton>. */
   right?: ReactNode;
-  /** alert = red tint (e.g. a missed dose). Always pair it with a text label such as a "Missed" tag. */
-  tone?: "default" | "alert";
-  /** First line next to the clock icon, e.g. "Today, 1:00 PM". */
+  /**
+   * alert = red tint (e.g. a missed dose); warning = amber tint (e.g. a reading that needs attention).
+   * Always pair a tint with a text label such as a "Missed" or "Attention" tag.
+   */
+  tone?: "default" | "alert" | "warning";
+  /** Large first line above the time, e.g. a health reading "128/82 mmHg". Omit for doses and appointments. */
+  value?: string;
+  /** Line next to the clock icon, e.g. "Today, 1:00 PM". */
   when: string;
-  /** Second line, indented under the clock row. */
-  title: string;
+  /** Line indented under the clock row, e.g. a medication name. Omit when `value` says it all. */
+  title?: string;
   /** Extra rows under the title (<CardDetail> items). */
   meta?: ReactNode;
   /** Full sentence read by VoiceOver / TalkBack for the tappable area. */
@@ -44,6 +49,7 @@ export function ItemCard({
   memberLabel,
   right,
   tone = "default",
+  value,
   when,
   title,
   meta,
@@ -53,16 +59,15 @@ export function ItemCard({
   footer,
 }: Props) {
   const { colors } = useTheme();
-  const alert = tone === "alert";
+  const tint =
+    tone === "alert"
+      ? { backgroundColor: colors.errorSoft, borderColor: colors.error, borderWidth: borderWidth.medium }
+      : tone === "warning"
+        ? { backgroundColor: colors.warningSoft, borderColor: colors.warning, borderWidth: borderWidth.medium }
+        : undefined;
 
   return (
-    <Card
-      style={
-        alert
-          ? { backgroundColor: colors.errorSoft, borderColor: colors.error, borderWidth: borderWidth.medium }
-          : undefined
-      }
-    >
+    <Card style={tint}>
       <View style={styles.top}>
         <View style={styles.who}>
           {memberLabel ? (
@@ -82,8 +87,14 @@ export function ItemCard({
         accessibilityRole={onOpen ? "button" : undefined}
         accessibilityLabel={spoken}
         accessibilityHint={onOpen ? accessibilityHint : undefined}
-        style={styles.info}
+        hitSlop={touchTarget.hitSlop}
+        style={[styles.info, !footer && styles.infoNoFooter]}
       >
+        {value ? (
+          <AppText variant="h3" style={styles.value}>
+            {value}
+          </AppText>
+        ) : null}
         <View style={styles.row}>
           <Ionicons
             name="time-outline"
@@ -96,7 +107,7 @@ export function ItemCard({
             {when}
           </AppText>
         </View>
-        <AppText style={styles.indent}>{title}</AppText>
+        {title ? <AppText style={styles.indent}>{title}</AppText> : null}
         {meta ? <View style={[styles.meta, styles.indent]}>{meta}</View> : null}
       </Pressable>
 
@@ -106,7 +117,15 @@ export function ItemCard({
 }
 
 /** Status label with an icon, for the top-right slot ("Missed", "Taken"). */
-export function CardTag({ icon, label, tone }: { icon: IconName; label: string; tone: "error" | "success" }) {
+export function CardTag({
+  icon,
+  label,
+  tone,
+}: {
+  icon: IconName;
+  label: string;
+  tone: "error" | "success" | "warning";
+}) {
   const { colors } = useTheme();
   return (
     <View style={styles.tag}>
@@ -169,6 +188,7 @@ export function CardDetail({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  value: { fontWeight: "700" },
   top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: spacing.lg },
   who: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flex: 1 },
   tag: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
@@ -182,6 +202,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   info: { gap: spacing.xs, paddingVertical: spacing.sm, minHeight: touchTarget.min },
+  infoNoFooter: { paddingBottom: 0 },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   meta: { gap: spacing.xs },
   indent: { marginLeft: iconSize.md + spacing.sm },

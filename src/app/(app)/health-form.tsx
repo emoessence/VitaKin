@@ -51,8 +51,16 @@ function HeaderClose({ onPress }: { onPress: () => void }) {
 
 /** Accepts "5.6" or "5,6". Returns null for empty, non-numeric or non-positive input. */
 function parsePositive(text: string): number | null {
-  const n = Number(text.trim().replace(",", "."));
-  return text.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
+  /* const n = Number(text.trim().replace(",", "."));
+  return text.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null; */
+  const normalized = text.trim().replace(",", ".");
+
+  if (!/^\d+(\.\d+)?$/.test(normalized)) {
+    return null;
+  }
+
+  const n = Number(normalized);
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 /**
@@ -157,6 +165,15 @@ export default function HealthFormScreen() {
     [members, ownMember?.memberId]
   );
 
+  function handleTypeChange(nextType: HealthIndicatorType) {
+    setType(nextType);
+    setSystolic("");
+    setDiastolic("");
+    setValue("");
+    setErrors({});
+    setFormError(null);
+  }
+
   async function handleSave() {
     if (!familyId) return;
     const s = parsePositive(systolic);
@@ -249,7 +266,7 @@ export default function HealthFormScreen() {
               <AppText>{INDICATOR_LABELS[type]}</AppText>
             </View>
           ) : (
-            <Select label="Indicator" options={INDICATOR_OPTIONS} value={type} onChange={setType} />
+            <Select label="Indicator" options={INDICATOR_OPTIONS} value={type} onChange={handleTypeChange} />
           )}
 
           {type === "bloodPressure" ? (
@@ -257,7 +274,7 @@ export default function HealthFormScreen() {
               <View style={styles.half}>
                 <TextField
                   label="Systolic (mmHg)"
-                  placeholder="120"
+                  //placeholder="120"
                   value={systolic}
                   onChangeText={setSystolic}
                   keyboardType={numberKeyboard}
@@ -268,7 +285,7 @@ export default function HealthFormScreen() {
               <View style={styles.half}>
                 <TextField
                   label="Diastolic (mmHg)"
-                  placeholder="80"
+                  //placeholder="80"
                   value={diastolic}
                   onChangeText={setDiastolic}
                   keyboardType={numberKeyboard}
@@ -281,7 +298,7 @@ export default function HealthFormScreen() {
             <>
               <TextField
                 label={type === "heartRate" ? "Heart rate (bpm)" : "Blood glucose"}
-                placeholder={type === "heartRate" ? "72" : "5.6"}
+                //placeholder={type === "heartRate" ? "72" : "5.6"}
                 value={value}
                 onChangeText={setValue}
                 keyboardType={numberKeyboard}

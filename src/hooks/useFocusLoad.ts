@@ -35,6 +35,10 @@ export function useFocusLoad<T>(loader: () => Promise<T>, deps: ReadonlyArray<un
               error: "We could not load this. Check your connection and try again.",
             }))
         );
+        /* .catch((e) => {
+          console.log("useFocusLoad error:", e?.code, e?.message);
+          return active && setState((s) => ({ ...s, loading: false, error: "We could not load this. Check your connection and try again." }));
+        }) */
       return () => {
         active = false;
       };

@@ -1,3 +1,4 @@
+//src/app/(auth)/login.tsx
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
 import { InlineLink } from "@/components/InlineLink";

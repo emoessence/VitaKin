@@ -1,6 +1,7 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+//src/app/(auth)/legal.tsx
 import { AppText } from "@/components/AppText";
 import { Screen } from "@/components/Screen";
+import { useLocalSearchParams, useRouter } from "expo-router";
 
 const DOCS = {
   terms: {
