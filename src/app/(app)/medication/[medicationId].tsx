@@ -11,12 +11,14 @@ import { iconSize, spacing } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
+import { fetchMedicationInfo } from "@/services/aiService";
 import { getFamilyMember } from "@/services/familyService";
 import {
   deleteMedication,
   getDoseLogs,
   getMedication,
-  stopMedication,
+  saveMedicationAiInfo,
+  stopMedication
 } from "@/services/medicationService";
 import { deleteRemindersForEntity } from "@/services/reminderService";
 import type { FamilyMember } from "@/types/FamilyMember";
@@ -43,6 +45,12 @@ function InfoRow({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: s
       <AppText style={styles.flex}>{text}</AppText>
     </View>
   );
+}
+
+interface AiInfo {
+  purpose: string;
+  sideEffects: string[];
+  source?: string;
 }
 
 const DOSE_STATUS: Record<DoseStatus, { label: string; icon: keyof typeof Ionicons.glyphMap }> = {
@@ -76,6 +84,10 @@ export default function MedicationDetailScreen() {
 
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiMissing, setAiMissing] = useState(false);
+  // Shown straight away; used even if saving to the medication fails (then it is just not cached).
+  const [aiLive, setAiLive] = useState<AiInfo | null>(null);
 
   const { data, loading, error, reload } = useFocusLoad(async () => {
     const medication = await getMedication(medicationId);
@@ -98,6 +110,48 @@ export default function MedicationDetailScreen() {
   // Medications with dose history can only be stopped (kept for the record); others can be deleted.
   const canDelete = !!medication && !medication.hasDoseHistory;
   const detailLine = medication ? describeMedicationLine(medication) : undefined;
+  // Saved info wins; aiLive covers the moment between fetching and the reload.
+  const purpose = medication?.purpose ?? aiLive?.purpose;
+  const sideEffects = medication?.sideEffects ?? aiLive?.sideEffects;
+  const aiSource = medication?.aiSource ?? aiLive?.source;
+
+  /** FR5: only runs when the person asks. The result is cached on the medication, so it is fetched once. */
+  async function handleGetInfo() {
+    if (!medication) return;
+    setAiLoading(true);
+    setAiMissing(false);
+    try {
+      const result = await fetchMedicationInfo(medication.name);
+      if (!result.found || !result.purpose) {
+        setAiMissing(true);
+        return;
+      }
+      const info: AiInfo = {
+        purpose: result.purpose,
+        sideEffects: result.sideEffects ?? [],
+        source: result.source,
+      };
+      setAiLive(info);
+      try {
+        await saveMedicationAiInfo(medication.medicationId, info);
+        reload();
+      } catch {
+        // Not cached (e.g. the rules do not allow this person to save); the info is still shown.
+      }
+    } catch (error: unknown) {
+      toast.show("We could not get this information. Please try again.", "error");
+      /* console.error("[Medication AI] Failed to fetch information:", error);
+
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Unknown error occurred.";
+
+      toast.show(message, "error"); */
+    } finally {
+      setAiLoading(false);
+    }
+  }
 
   async function handleConfirm() {
     if (!medication) return;
@@ -159,7 +213,7 @@ export default function MedicationDetailScreen() {
         <>
           <View style={styles.heading}>
             <AppText variant="h2" header style={styles.center}>
-              {`${medication.name} ${medication.dosage}`}
+              {`${medication.name}`}
             </AppText>
             {data.member && (
               <View style={styles.row}>
@@ -202,7 +256,7 @@ export default function MedicationDetailScreen() {
               {medication.purpose && (
                 <View style={styles.row}>
                   <Ionicons
-                    name="sparkles-outline"
+                    name="rocket-outline"
                     size={iconSize.sm}
                     color={colors.aiBadge}
                     accessibilityElementsHidden
@@ -215,14 +269,14 @@ export default function MedicationDetailScreen() {
               )}
             </View>
 
-            {medication.purpose ? (
+            {purpose ? (
               <>
-                {medication.aiSource && (
-                  <AppText variant="caption" color="textSecondary">{`Source: ${medication.aiSource}`}</AppText>
+                {aiSource && (
+                  <AppText variant="caption" color="textSecondary">{`Source: ${aiSource}`}</AppText>
                 )}
-                <AppText>{medication.purpose}</AppText>
-                {medication.sideEffects && medication.sideEffects.length > 0 && (
-                  <AppText>{`Common side effects may include ${medication.sideEffects.join(", ")}.`}</AppText>
+                <AppText>{purpose}</AppText>
+                {sideEffects && sideEffects.length > 0 && (
+                  <AppText>{`Common side effects may include ${sideEffects.join(", ")}.`}</AppText>
                 )}
                 <View style={styles.row}>
                   <Ionicons
@@ -239,10 +293,25 @@ export default function MedicationDetailScreen() {
                 </View>
               </>
             ) : (
-              // TODO (FR5): request this from the AI Assistance Module, then cache it with saveMedicationAiInfo.
-              <AppText color="textSecondary">
-                Purpose and side-effect information is not available for this medication yet.
-              </AppText>
+              <>
+                <AppText color="textSecondary">
+                  Purpose and side-effect information has not been loaded for this medication yet.
+                </AppText>
+                {aiMissing && (
+                  <Banner
+                    tone="error"
+                    message="We couldn't find reliable information for this medication."
+                  />
+                )}
+                <Button
+                  label={aiMissing ? "Try again" : "Get information"}
+                  variant="secondary"
+                  icon="sparkles-outline"
+                  onPress={handleGetInfo}
+                  loading={aiLoading}
+                  accessibilityHint="Looks up general information from a trusted source. AI-assisted."
+                />
+              </>
             )}
           </View>
 

@@ -1,12 +1,13 @@
-// functions/src/index.ts
+//functions/src/index.ts
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { initializeApp } from "firebase-admin/app";
-import {
-  getFirestore,
-  Timestamp,
-  type DocumentReference,
-} from "firebase-admin/firestore";
+import { DocumentReference, getFirestore, Timestamp, type Transaction } from "firebase-admin/firestore";
+import { defineSecret } from "firebase-functions/params";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { randomInt } from "node:crypto";
+import { lookupNames } from "./medicineNames";
+
+const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
 
 initializeApp();
 const db = getFirestore();
@@ -39,11 +40,11 @@ const normalise = (raw: unknown) =>
  *  - role "dependent": links an existing managed profile (memberId) to whoever redeems it.
  *  - role "caregiver": grants caregiver access; only the family group owner may do this.
  */
-export const createInvite = onCall({region: REGION}, async (request) => {
+export const createInvite = onCall({ region: REGION }, async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError("unauthenticated", "Please log in.");
 
-  const {familyId, role, memberId} = (request.data ?? {}) as {
+  const { familyId, role, memberId } = (request.data ?? {}) as {
     familyId?: string;
     role?: Role;
     memberId?: string;
@@ -85,7 +86,7 @@ export const createInvite = onCall({region: REGION}, async (request) => {
       .where("memberId", "==", memberId)
       .where("status", "==", "open")
       .get();
-    open.forEach((d) => batch.update(d.ref, {status: "revoked"}));
+    open.forEach((d) => batch.update(d.ref, { status: "revoked" }));
   }
 
   let code = makeCode();
@@ -96,23 +97,52 @@ export const createInvite = onCall({region: REGION}, async (request) => {
     code,
     familyId,
     role,
-    ...(memberId ? {memberId} : {}),
+    ...(memberId ? { memberId } : {}),
     createdBy: uid,
     createdAt: Timestamp.now(),
     expiresAt,
     status: "open",
   });
-  if (memberRef) batch.update(memberRef, {linkStatus: "pending"});
+  if (memberRef) batch.update(memberRef, { linkStatus: "pending" });
   await batch.commit();
 
-  return {code, expiresAt: expiresAt.toMillis()};
+  return { code, expiresAt: expiresAt.toMillis() };
 });
+
+/** Collections keyed by familyId that hold a family's health data. */
+const DATA_COLLECTIONS = ["medications", "appointments", "reminders", "healthRecords", "familyHealthHistory"];
+
+/**
+ * A user who is already in a family may only move if that family is an empty one of their own:
+ * they created it, they are its only access holder and only member, and it holds no health data.
+ * Returns the documents to delete, or throws.
+ */
+async function emptySoloFamilyRefs(tx: Transaction, uid: string, familyId: string): Promise<DocumentReference[]> {
+  const notEmpty = () =>
+    new HttpsError(
+      "failed-precondition",
+      "You already belong to a family with other members or health records, so you cannot join another."
+    );
+  const groupRef = db.doc(`familyGroups/${familyId}`);
+  const [group, access, members] = await Promise.all([
+    tx.get(groupRef),
+    tx.get(db.collection("familyAccess").where("familyId", "==", familyId)),
+    tx.get(db.collection("familyMembers").where("familyId", "==", familyId)),
+  ]);
+  if (group.data()?.createdBy !== uid || access.size !== 1 || members.size > 1) throw notEmpty();
+  if (members.size === 1 && members.docs[0].data().linkedUserId !== uid) throw notEmpty();
+  for (const name of DATA_COLLECTIONS) {
+    const snap = await tx.get(db.collection(name).where("familyId", "==", familyId).limit(1));
+    if (!snap.empty) throw notEmpty();
+  }
+  return [groupRef, ...access.docs.map((d) => d.ref), ...members.docs.map((d) => d.ref)];
+}
 
 /**
  * The signed-in user redeems a code. In ONE transaction: grant familyAccess,
  * link the member (dependent invites) and mark the invite used.
  */
-export const acceptInvite = onCall({region: REGION}, async (request) => {
+export const acceptInvite = onCall({ region: REGION }, async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError("unauthenticated", "Please log in.");
 
@@ -142,9 +172,18 @@ export const acceptInvite = onCall({region: REGION}, async (request) => {
     const invite = inviteSnap.data();
     if (!invite || invite.status !== "open" || invite.expiresAt.toMillis() < now) return null;
 
+    const targetFamily = await tx.get(db.doc(`familyGroups/${invite.familyId}`));
+    if (!targetFamily.exists) return null;
+
+    // Already in a family: only allowed to move out of an empty family of their own.
     const existing = await tx.get(db.collection("familyAccess").where("userId", "==", uid).limit(1));
+    let discard: DocumentReference[] = [];
     if (!existing.empty) {
-      throw new HttpsError("failed-precondition", "You already belong to a family group.");
+      const currentFamilyId = existing.docs[0].data().familyId as string;
+      if (currentFamilyId === invite.familyId) {
+        throw new HttpsError("failed-precondition", "You are already in this family.");
+      }
+      discard = await emptySoloFamilyRefs(tx, uid, currentFamilyId);
     }
 
     let memberRef: DocumentReference | null = null;
@@ -154,6 +193,7 @@ export const acceptInvite = onCall({region: REGION}, async (request) => {
       if (!member.exists || member.data()?.linkStatus === "linked") return null;
     }
 
+    discard.forEach((ref) => tx.delete(ref));
     const accessId = `${invite.familyId}_${uid}`;
     tx.set(db.doc(`familyAccess/${accessId}`), {
       accessId,
@@ -162,12 +202,145 @@ export const acceptInvite = onCall({region: REGION}, async (request) => {
       accessRole: invite.role,
       grantedAt: Timestamp.now(),
     });
-    if (memberRef) tx.update(memberRef, {linkedUserId: uid, linkStatus: "linked"});
-    tx.update(inviteRef, {status: "accepted", acceptedBy: uid, acceptedAt: Timestamp.now()});
-    return {familyId: invite.familyId as string, role: invite.role as Role};
+    if (memberRef) tx.update(memberRef, { linkedUserId: uid, linkStatus: "linked" });
+    tx.update(inviteRef, { status: "accepted", acceptedBy: uid, acceptedAt: Timestamp.now() });
+    return { familyId: invite.familyId as string, role: invite.role as Role };
   });
 
   if (!result) return fail();
   await attemptsRef.delete().catch(() => undefined);
   return result;
 });
+
+/*AI medication purpose and side effects*/
+async function fetchLabel(name: string) {
+  const q = encodeURIComponent(`openfda.generic_name:"${name}" OR openfda.brand_name:"${name}" OR openfda.substance_name:"${name}"`);
+  const res = await fetch(`https://api.fda.gov/drug/label.json?search=${q}&limit=1`,
+    {signal: AbortSignal.timeout(15000),}
+  );
+
+  if (res.status === 404) {return null;}
+  if (!res.ok) {throw new Error(`openFDA returned HTTP ${res.status}`);}
+
+  const data = await res.json();
+  const r = data.results?.[0];
+
+  if (!r) return null;
+
+  return {
+    indications: r.indications_and_usage?.[0]?.slice(0, 2000),
+    adverse: r.adverse_reactions?.[0]?.slice(0, 2000),
+  };
+}
+
+const MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"];
+
+async function generateWithFallback(ai: GoogleGenAI, contents: string) {
+  let lastError: unknown;
+  for (const model of MODELS) {
+    try {
+      return await ai.models.generateContent({
+        model,
+        contents,
+        config: {
+          responseMimeType: "application/json",
+          temperature: 0.2,
+          maxOutputTokens: 1000,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          httpOptions: { timeout: 20_000 },
+        },
+      });
+    } catch (e) {
+      console.warn(`[Medication AI] ${model} failed`, e);
+      lastError = e;
+    }
+  }
+  throw lastError;
+}
+
+export const getMedicationInfo = onCall(
+  {
+    secrets: [GEMINI_API_KEY],
+    region: REGION,
+    timeoutSeconds: 120,
+    memory: "512MiB",
+  },
+  async (req) => {
+    console.log("[Medication AI] handler entered", { hasAuth: !!req.auth, data: req.data });
+    if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.");
+    const name = String(req.data?.name ?? "").trim();
+    if (!name) throw new HttpsError("invalid-argument", "Medication name required.");
+
+    // 1. Look up the label on openFDA (INN/local names are mapped to US names).
+    //console.log("[Medication AI] Starting openFDA request for", name);
+    //const fdaStart = Date.now();
+
+    let label: Awaited<ReturnType<typeof fetchLabel>> = null;
+    try {
+      for (const candidate of lookupNames(name)) {
+        label = await fetchLabel(candidate);
+        //console.log("[Medication AI] tried", candidate, "found:", !!label?.indications);
+        if (label?.indications) break;
+      }
+    } catch (e) {
+      //console.error("[Medication AI] openFDA failed", e);
+      throw new HttpsError("unavailable", "The drug label service is not responding.");
+    }
+
+    //console.log(`[Medication AI] openFDA completed in ${Date.now() - fdaStart}ms`);
+    if (!label?.indications) return { found: false }; // never let the model guess
+
+    // 2. Summarise the label with Gemini.
+    const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY.value() });
+    //console.log("[Medication AI] Starting Gemini request");
+    //const geminiStart = Date.now();
+
+    const prompt =
+      `Using ONLY the label text below, write for a layperson (reading age ~12).\n` +
+      `Return JSON: {"purpose": string (1-2 sentences), "sideEffects": string[] (max 6, common only)}.\n` +
+      `If the text doesn't support something, omit it. No dosing advice.\n\n` +
+      `INDICATIONS:\n${label.indications}\n\nADVERSE REACTIONS:\n${label.adverse ?? "n/a"}`;
+
+    let out;
+    try {
+      out = await generateWithFallback(ai, prompt);
+    } catch (e) {
+      //console.error("[Medication AI] all models failed", e);
+      throw new HttpsError("unavailable", "The AI service is busy. Please try again in a minute.");
+    }
+    
+    /* let out;
+    try {
+      out = await 
+      ai.models.generateContent({
+        model: "gemini-3.8-flash",
+        contents:
+          `Using ONLY the label text below, write for a layperson (reading age ~12).\n` +
+          `Return JSON: {"purpose": string (1-2 sentences), "sideEffects": string[] (max 6, common only)}.\n` +
+          `If the text doesn't support something, omit it. No dosing advice.\n\n` +
+          `INDICATIONS:\n${label.indications}\n\nADVERSE REACTIONS:\n${label.adverse ?? "n/a"}`,
+        config: {
+          responseMimeType: "application/json",
+          temperature: 0.2,
+          maxOutputTokens: 1000, // 400 can cut the JSON off
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          httpOptions: { timeout: 30_000 },
+        },
+      });
+    } catch (e) {
+      console.error("[Medication AI] Gemini failed", e);
+      throw new HttpsError("unavailable", "The AI service is busy. Please try again.");
+    } */
+
+    // 3. Parse the JSON.
+    let parsed: { purpose?: string; sideEffects?: string[] };
+    try {
+      parsed = JSON.parse(out.text ?? "{}");
+    } catch (e) {
+      console.error("[Medication AI] bad JSON", e, out.text);
+      throw new HttpsError("internal", "The AI response could not be read.");
+    }
+
+    return { found: true, ...parsed, source: "U.S. FDA drug label (openFDA)" };
+  }
+);
