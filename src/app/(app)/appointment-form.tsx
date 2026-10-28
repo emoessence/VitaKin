@@ -52,17 +52,26 @@ export default function AppointmentFormScreen() {
   const toast = useToast();
   const { user, familyContext } = useAuth();
   const {
+    /* appointmentId,
+    memberId: presetMemberId,
+    title: presetTitle,
+    type: presetType,
+    source: presetSource, */
     appointmentId,
     memberId: presetMemberId,
     title: presetTitle,
     type: presetType,
     source: presetSource,
+    guidelineId: presetGuidelineId,
+    doseNumber: presetDoseNumber,
   } = useLocalSearchParams<{
     appointmentId?: string;
     memberId?: string;
     title?: string;
     type?: string;
     source?: string;
+    guidelineId?: string;
+    doseNumber?: string;
   }>();
 
   const familyId = familyContext?.family.familyId;
@@ -212,6 +221,9 @@ export default function AppointmentFormScreen() {
           location,
           notes,
           source: presetSource === "ai_suggested" ? "ai_suggested" : "manual",
+          guidelineId: presetSource === "ai_suggested" ? presetGuidelineId : undefined,
+          doseNumber:
+            presetSource === "ai_suggested" && Number(presetDoseNumber) > 0 ? Number(presetDoseNumber) : undefined,
           createdBy: user.userId,
           createdByName: ownMember?.name ?? "",
         });
@@ -306,7 +318,7 @@ export default function AppointmentFormScreen() {
             label="Location (optional)"
             //placeholder="Sunway Medical Centre"
             value={location}
-            onChangeText={setNotes}
+            onChangeText={setLocation}
             autoCapitalize="words"
             autoComplete="off"
           />

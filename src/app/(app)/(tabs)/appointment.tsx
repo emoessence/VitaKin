@@ -2,7 +2,6 @@
 import { AppText } from "@/components/AppText";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CardDetail, CardTag, ItemCard } from "@/components/ItemCard";
 import { MemberSelector } from "@/components/MemberSelector";
 import { Screen } from "@/components/Screen";
@@ -12,34 +11,25 @@ import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
 import {
-  cancelAppointment,
   getAppointmentsForFamily,
-  getAppointmentsForMember,
+  getAppointmentsForMember
 } from "@/services/appointmentService";
 import { FamilyContext, getFamilyMembers } from "@/services/familyService";
-import { deleteRemindersForEntity, getRemindersForEntity } from "@/services/reminderService";
-import type { Appointment, AppointmentType } from "@/types/Appointment";
+import { getRemindersForEntity } from "@/services/reminderService";
+import { dismissSuggestion, fetchSuggestions, type Suggestion } from "@/services/suggestionService";
+import type { Appointment } from "@/types/Appointment";
 import type { FamilyMember } from "@/types/FamilyMember";
-import { formatSpokenWhen, formatWhen } from "@/utils/appointment";
+import { formatWhen } from "@/utils/appointment";
+import { formatTimeOfDay } from "@/utils/date";
 import { firstName } from "@/utils/family";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 interface AppointmentItem {
   appointment: Appointment;
   hasReminder: boolean;
-}
-
-interface Suggestion {
-  key: string;
-  memberId: string;
-  /** e.g. "This week" */
-  when: string;
-  /** e.g. "Flu vaccination" */
-  title: string;
-  type: AppointmentType;
 }
 
 interface AppointmentData {
@@ -47,15 +37,10 @@ interface AppointmentData {
   hasAppointments: boolean;
   today: AppointmentItem[];
   upcoming: AppointmentItem[];
+  suggestions: Suggestion[];
 }
 
-const EMPTY: AppointmentData = { members: [], hasAppointments: false, today: [], upcoming: [] };
-
-/**
- * TODO (FR10): fill from the AI Assistance Module once it exists (Cloud Function).
- * Until then the Suggested section stays hidden. Same stub as the Home screen.
- */
-const suggestions: Suggestion[] = [];
+const EMPTY: AppointmentData = { members: [], hasAppointments: false, today: [], upcoming: [], suggestions: [] };
 
 async function loadAppointments(ctx: FamilyContext | null): Promise<AppointmentData> {
   if (!ctx) return EMPTY;
@@ -66,11 +51,13 @@ async function loadAppointments(ctx: FamilyContext | null): Promise<AppointmentD
   if (!isCaregiver && !ownId) return EMPTY;
 
   // Dependents may only read their own data (security rules), so they use the single-member query.
-  const [members, appointments] = await Promise.all([
+  const [members, appointments, suggestions] = await Promise.all([
     isCaregiver ? getFamilyMembers(familyId) : Promise.resolve(ownMember ? [ownMember] : []),
     isCaregiver
       ? getAppointmentsForFamily(familyId, "upcoming")
       : getAppointmentsForMember(familyId, ownId as string, "upcoming"),
+      // A failed suggestion lookup must never hide the appointments.
+      fetchSuggestions(familyId, isCaregiver ? undefined : [ownId as string]).catch(() => [] as Suggestion[]),
   ]);
 
   // A failed reminder lookup only hides the "Reminder set" label; it must not hide the appointment.
@@ -106,24 +93,42 @@ async function loadAppointments(ctx: FamilyContext | null): Promise<AppointmentD
     return a.name.localeCompare(b.name);
   });
 
-  return { members: sortedMembers, hasAppointments: items.length > 0, today, upcoming };
+  return { members: sortedMembers, hasAppointments: items.length > 0, today, upcoming, suggestions };
+}
+
+/** "14 Oct" / "Thu" for the chip; the year is added only when it is not the current one. */
+function dateChip(date: Date, now: Date = new Date()): string[] {
+  const lines = [
+    date.toLocaleDateString(undefined, { day: "numeric", month: "short" }),
+    date.toLocaleDateString(undefined, { weekday: "short" }),
+  ];
+  if (date.getFullYear() !== now.getFullYear()) lines.push(String(date.getFullYear()));
+  return lines;
 }
 
 /** "for Sister" / "for you". Undefined for dependents, who only ever see their own items. */
 const forWhom = (label?: string) => (label ? (label === "You" ? "for you" : `for ${label}`) : undefined);
+
+/* interface AppointmentCardProps {
+  item: AppointmentItem;
+  Shown for caregivers only; dependents only ever see their own appointments. 
+  member?: FamilyMember;
+  memberLabel?: string;
+  canManage: boolean;
+  onOpen: () => void;
+  onMenu: () => void;
+} */
 
 interface AppointmentCardProps {
   item: AppointmentItem;
   /** Shown for caregivers only; dependents only ever see their own appointments. */
   member?: FamilyMember;
   memberLabel?: string;
-  canManage: boolean;
   onOpen: () => void;
-  onMenu: () => void;
 }
 
 /** One appointment. Decides the menu and detail lines; ItemCard draws the layout. */
-function AppointmentCard({ item, member, memberLabel, canManage, onOpen, onMenu }: AppointmentCardProps) {
+/* function AppointmentCard({ item, member, memberLabel, canManage, onOpen, onMenu }: AppointmentCardProps) {
   const { appointment, hasReminder } = item;
   const at = appointment.scheduledAt.toDate();
   // Name first when spoken, so a screen reader user hears what it is before when it is.
@@ -138,29 +143,9 @@ function AppointmentCard({ item, member, memberLabel, canManage, onOpen, onMenu 
     .filter(Boolean)
     .join(", ");
 
-  /* const meta =
-    appointment.location || hasReminder ? (
-      <>
-        {appointment.location ? <CardDetail icon="location-outline" text={appointment.location} /> : null}
-        {hasReminder ? <CardDetail icon="notifications-outline" text="Reminder set" tone="success" /> : null}
-      </>
-    ) : undefined; */
-
   const meta = appointment.location ? (
     <CardDetail icon="location-outline" text={appointment.location} />
   ) : undefined;
-
-  // Top-right slot, where medication shows "Missed": the reminder tag, then the menu.
-  /* const right =
-    hasReminder || canManage ? (
-    <View style={styles.rightSlot}>
-      {hasReminder ? <CardTag icon="notifications-outline" label="Reminder set" tone="success" /> : null}
-      {canManage ? (
-        <CardMenuButton label={`More options for ${appointment.title}`} onPress={onMenu} />
-      ) : null}
-    </View>
-  ) : undefined;
- */
 
   const right = hasReminder ? (
     <CardTag icon="notifications-outline" label="Reminder set" tone="success" />
@@ -170,13 +155,45 @@ function AppointmentCard({ item, member, memberLabel, canManage, onOpen, onMenu 
     <ItemCard
       member={member}
       memberLabel={memberLabel}
-      /* right={
-        canManage ? (
-          <CardMenuButton label={`More options for ${appointment.title}`} onPress={onMenu} />
-        ) : undefined
-      } */
       right={right}
       when={formatWhen(at)}
+      title={appointment.title}
+      meta={meta}
+      spoken={spoken}
+      accessibilityHint="Opens appointment details"
+      onOpen={onOpen}
+    />
+  );
+} */
+
+function AppointmentCard({ item, member, memberLabel, onOpen }: AppointmentCardProps) {
+  const { appointment, hasReminder } = item;
+  const at = appointment.scheduledAt.toDate();
+  const typeLabel = appointment.type === "vaccination" ? "Vaccination" : "Appointment";
+  const spoken = [
+    memberLabel,
+    typeLabel,
+    formatWhen(at),
+    appointment.title,
+    appointment.location,
+    hasReminder ? "Reminder set" : undefined,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const meta = (
+    <>
+      <CardDetail icon="time-outline" text={formatTimeOfDay(at)} />
+      {appointment.location ? <CardDetail icon="location-outline" text={appointment.location} /> : null}
+    </>
+  );
+
+  return (
+    <ItemCard
+      member={member}
+      memberLabel={memberLabel}
+      right={hasReminder ? <CardTag icon="notifications-outline" label="Reminder set" tone="success" /> : undefined}
+      chip={dateChip(at)}
       title={appointment.title}
       meta={meta}
       spoken={spoken}
@@ -192,12 +209,69 @@ interface SuggestionCardProps {
   memberLabel?: string;
   onAccept: () => void;
   onDismiss: () => void;
+  /** Vaccine doses only: it was given before the app was used. */
+  onAlreadyGiven: () => void;
 }
 
 /** One AI suggestion. Not tappable; the Dismiss / Accept buttons are the actions. */
-function SuggestionCard({ suggestion, member, memberLabel, onAccept, onDismiss }: SuggestionCardProps) {
+function SuggestionCard({ suggestion, member, memberLabel, onAccept, onDismiss, onAlreadyGiven }: SuggestionCardProps) {
+  
+  const meta = (
+    <>
+      {/* <CardDetail text={value} /> */}
+      {/* <CardDetail
+        icon={DIRECTION_ICON[status.direction]}
+        text={status.note}
+      /> */}
+      <CardDetail icon="time-outline" text={suggestion.when} />
+    </>
+  );
+
   return (
     <ItemCard
+      member={member}
+      memberLabel={memberLabel}
+      chipIcon="rocket-outline"
+      //title={title}
+      title={suggestion.title}
+      meta={<CardDetail icon="information-circle-outline" text={`Source: ${suggestion.source}`} />}
+      spoken={[memberLabel, "AI-assisted suggestion", suggestion.when, suggestion.title, `Source: ${suggestion.source}`]
+        .filter(Boolean)
+        .join(", ")}
+      footer={
+        <View style={styles.stack}>
+          <View style={styles.actions}>
+            <View style={styles.flex}>
+              <Button
+                label="Accept"
+                variant="secondary"
+                onPress={onAccept}
+                accessibilityHint={`Adds ${suggestion.title} as an appointment`}
+              />
+            </View>
+            <View style={styles.flex}>
+              <Button
+                label="Dismiss"
+                variant="secondary"
+                tone="danger"
+                onPress={onDismiss}
+                accessibilityHint="Hides this suggestion"
+              />
+            </View>
+          </View>
+          {suggestion.doseNumber > 0 && (
+            <Button
+              label="Already given"
+              variant="text"
+              onPress={onAlreadyGiven}
+              accessibilityHint="Records that this dose was already given and moves to the next dose"
+            />
+          )}
+          </View>
+      }
+      />
+    );
+    {/* <ItemCard
       member={member}
       memberLabel={memberLabel}
       when={suggestion.when}
@@ -226,8 +300,8 @@ function SuggestionCard({ suggestion, member, memberLabel, onAccept, onDismiss }
           </View>
         </View>
       }
-    />
-  );
+    /> */}
+  
 }
 
 export default function AppointmentScreen() {
@@ -236,8 +310,8 @@ export default function AppointmentScreen() {
   const { colors } = useTheme();
   const { familyContext } = useAuth();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
-  const [cancelling, setCancelling] = useState(false);
+  /* const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
+  const [cancelling, setCancelling] = useState(false); */
   const [dismissed, setDismissed] = useState<string[]>([]);
 
   const familyId = familyContext?.family.familyId;
@@ -255,10 +329,7 @@ export default function AppointmentScreen() {
     selectedId ? items.filter((i) => memberOf(i) === selectedId) : items;
   const today = forSelected(appts.today, (i) => i.appointment.memberId);
   const upcoming = forSelected(appts.upcoming, (i) => i.appointment.memberId);
-  const shownSuggestions = forSelected(
-    suggestions.filter((s) => !dismissed.includes(s.key)),
-    (s) => s.memberId
-  );
+  const shownSuggestions = forSelected(appts.suggestions, (s) => s.memberId);
   const selectedMember = appts.members.find((m) => m.memberId === selectedId);
 
   // Adding while one member is selected pre-fills "For" with that member.
@@ -266,23 +337,29 @@ export default function AppointmentScreen() {
     router.push({ pathname: "/appointment-form", params: selectedId ? { memberId: selectedId } : {} });
   const openDetail = (a: Appointment) =>
     router.push({ pathname: "/appointment/[appointmentId]", params: { appointmentId: a.appointmentId } });
-  const openEdit = (a: Appointment) =>
-    router.push({ pathname: "/appointment-form", params: { appointmentId: a.appointmentId } });
+  /* const openEdit = (a: Appointment) =>
+    router.push({ pathname: "/appointment-form", params: { appointmentId: a.appointmentId } }); */
   const acceptSuggestion = (s: Suggestion) =>
     router.push({
       pathname: "/appointment-form",
-      params: { memberId: s.memberId, title: s.title, type: s.type, source: "ai_suggested" },
+      params: {
+        memberId: s.memberId,
+        title: s.title,
+        type: s.type,
+        source: "ai_suggested",
+        guidelineId: s.guidelineId,
+      },
     });
 
-  function openMenu(a: Appointment) {
+/*   function openMenu(a: Appointment) {
     Alert.alert(a.title, undefined, [
       { text: "Edit", onPress: () => openEdit(a) },
       { text: "Cancel appointment", style: "destructive", onPress: () => setCancelTarget(a) },
       { text: "Close", style: "cancel" },
     ]);
   }
-
-  async function handleCancel() {
+ */
+  /* async function handleCancel() {
     if (!cancelTarget) return;
     setCancelling(true);
     try {
@@ -300,6 +377,31 @@ export default function AppointmentScreen() {
       setCancelTarget(null);
       reload();
     }
+  } */
+
+  /** Saved on the server, so the suggestion stays hidden after a reload. */
+  async function handleDismiss(s: Suggestion) {
+    if (!familyId) return;
+    try {
+      await dismissSuggestion(familyId, s.memberId, s.guidelineId);
+    } catch {
+      toast.show("We could not dismiss this suggestion. Please try again.", "error");
+      return;
+    }
+    reload();
+  }
+
+  /** The dose was given before the app was used: record it so the series moves to the next dose. */
+  async function handleAlreadyGiven(s: Suggestion) {
+    if (!familyId) return;
+    try {
+      await dismissSuggestion(familyId, s.memberId, s.guidelineId, s.doseNumber, "already_done");
+    } catch {
+      toast.show("We could not save this. Please try again.", "error");
+      return;
+    }
+    toast.show("Noted. We will suggest the next dose when it is due.");
+    reload();
   }
 
   function whoOf(memberId: string) {
@@ -327,9 +429,9 @@ export default function AppointmentScreen() {
               item={item}
               member={who.member}
               memberLabel={who.label}
-              canManage
+              //canManage
               onOpen={() => openDetail(item.appointment)}
-              onMenu={() => openMenu(item.appointment)}
+              //onMenu={() => openMenu(item.appointment)}
             />
           );
         })}
@@ -385,7 +487,7 @@ export default function AppointmentScreen() {
                   </AppText>
                   <View style={styles.row}>
                     <Ionicons
-                      name="sparkles-outline"
+                      name="rocket-outline"
                       size={iconSize.sm}
                       color={colors.aiBadge}
                       accessibilityElementsHidden
@@ -405,7 +507,8 @@ export default function AppointmentScreen() {
                       member={who.member}
                       memberLabel={who.label}
                       onAccept={() => acceptSuggestion(s)}
-                      onDismiss={() => setDismissed((d) => [...d, s.key])}
+                      onDismiss={() => handleDismiss(s)}
+                      onAlreadyGiven={() => handleAlreadyGiven(s)}
                     />
                   );
                 })}
@@ -443,7 +546,7 @@ export default function AppointmentScreen() {
         <Ionicons name="add" size={iconSize.lg} color={colors.primary} />
       </Pressable>
 
-      <ConfirmDialog
+      {/* <ConfirmDialog
         visible={!!cancelTarget}
         title="Cancel this appointment?"
         message={
@@ -457,12 +560,12 @@ export default function AppointmentScreen() {
         loading={cancelling}
         onConfirm={handleCancel}
         onCancel={() => setCancelTarget(null)}
-      />
+      /> */}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+/* const styles = StyleSheet.create({
   root: { flex: 1 },
   flex: { flex: 1 },
   section: { gap: spacing.sm },
@@ -487,4 +590,32 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
   },
+}); */
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  flex: { flex: 1 },
+  section: { gap: spacing.sm },
+  suggestedHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  actions: { flexDirection: "row", gap: spacing.md },
+  stack: { gap: spacing.sm },
+  fabSpace: { height: layout.fabSize + spacing.lg },
+  fab: {
+    position: "absolute",
+    right: layout.screenPadding,
+    bottom: spacing.md,
+    width: layout.fabSize,
+    height: layout.fabSize,
+    borderRadius: radius.md,
+    borderWidth: borderWidth.medium,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 4,
+    shadowColor: "#000",
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+  },
 });
+

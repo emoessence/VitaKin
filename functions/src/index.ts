@@ -251,7 +251,7 @@ async function generateWithFallback(ai: GoogleGenAI, contents: string) {
         },
       });
     } catch (e) {
-      console.warn(`[Medication AI] ${model} failed`, e);
+      //console.warn(`[Medication AI] ${model} failed`, e);
       lastError = e;
     }
   }
@@ -344,3 +344,5 @@ export const getMedicationInfo = onCall(
     return { found: true, ...parsed, source: "U.S. FDA drug label (openFDA)" };
   }
 );
+
+export * from "./suggestions";

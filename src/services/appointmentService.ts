@@ -31,6 +31,8 @@ export interface CreateAppointmentInput {
   location?: string;
   notes?: string;
   source?: AppointmentSource; // "ai_suggested" when accepted from an AI recommendation
+  guidelineId?: string; // set when accepted from an AI suggestion
+  doseNumber?: number; // vaccine series dose (1, 2, 3 ...)
   createdBy: string; // userId of the signed-in user
   createdByName: string; // their display name, stored so others can see who added it
 }
@@ -72,6 +74,8 @@ export async function createAppointment(
     notes: input.notes?.trim() || undefined,
     status: "upcoming" as AppointmentStatus,
     source: input.source ?? "manual",
+    guidelineId: input.guidelineId,
+    doseNumber: input.doseNumber,
     createdAt: Timestamp.now(),
     createdBy: input.createdBy,
     createdByName: input.createdByName.trim() || undefined,

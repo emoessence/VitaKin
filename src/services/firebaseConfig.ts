@@ -1,9 +1,10 @@
-//firebaseConfig.ts
+//src/services/firebaseConfig.ts
 import ReactNativeAsyncStorage from "@react-native-async-storage/async-storage";
 import { getApp, getApps, initializeApp } from "firebase/app";
 // @ts-ignore
 import { getAuth, getReactNativePersistence, initializeAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
+import { getFunctions } from "firebase/functions";
 
 // https://firebase.google.com/docs/web/setup#available-libraries
 
@@ -39,3 +40,4 @@ function createAuth() {
 
 export const auth = createAuth();
 export const db = getFirestore(app);
+export const functions = getFunctions(app, "asia-southeast1");
