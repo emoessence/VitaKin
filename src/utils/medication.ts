@@ -21,6 +21,12 @@ export const FOOD_OPTIONS: Option<string>[] = ["Before food", "After food", "Wit
   (value) => ({ value, label: value })
 );
 
+/**
+ * A dose with no "taken" / "skipped" log becomes "missed" this long after its scheduled time.
+ * Keep in step with the Cloud Function that sends missed-dose alerts (FR8).
+ */
+export const MISSED_GRACE_MS = 30 * 60 * 1000;
+
 export type Frequency = "once" | "twice" | "thrice" | "four";
 
 export const FREQUENCY_OPTIONS: Option<Frequency>[] = [
@@ -29,12 +35,6 @@ export const FREQUENCY_OPTIONS: Option<Frequency>[] = [
   { value: "thrice", label: "Three times daily" },
   { value: "four", label: "Four times daily" },
 ];
-
-/**
- * A dose with no "taken" / "skipped" log becomes "missed" this long after its scheduled time.
- * Keep in step with the Cloud Function that sends missed-dose alerts (FR8).
- */
-export const MISSED_GRACE_MS = 30 * 60 * 1000;
 
 const DEFAULT_TIMES: Record<Frequency, string[]> = {
   once: ["08:00"],
@@ -72,11 +72,64 @@ export function describeSchedule(schedule: MedicationSchedule): string {
   return `${times} on ${names.join(", ")}`;
 }
 
-/** The short line under a medication name, e.g. "Tablet · After food". */
+// ----------------------------------------------------------------------
+// Dose (what is taken each time) and strength (from the label, optional)
+// ----------------------------------------------------------------------
+
+export type DoseUnit = "tablet" | "capsule" | "puff" | "drop" | "ml" | "unit" | "patch";
+
+const UNIT_LABELS: Record<DoseUnit, { one: string; many: string }> = {
+  tablet: { one: "tablet", many: "tablets" },
+  capsule: { one: "capsule", many: "capsules" },
+  puff: { one: "puff", many: "puffs" },
+  drop: { one: "drop", many: "drops" },
+  ml: { one: "ml", many: "ml" },
+  unit: { one: "unit", many: "units" },
+  patch: { one: "patch", many: "patches" },
+};
+
+/** Everyday units that make sense for each form. The first one is the default. */
+export const UNITS_BY_FORM: Record<MedicationForm, DoseUnit[]> = {
+  tablet: ["tablet"],
+  capsule: ["capsule"],
+  liquid: ["ml", "drop"],
+  injection: ["ml", "unit"],
+  inhaler: ["puff"],
+  other: ["tablet", "capsule", "ml", "drop", "puff", "unit", "patch"],
+};
+
+export function unitOptions(form: MedicationForm): Option<DoseUnit>[] {
+  return UNITS_BY_FORM[form].map((u) => ({ value: u, label: UNIT_LABELS[u].many }));
+}
+
+/** 1, "tablet" -> "1 tablet"; 2 -> "2 tablets"; 10, "ml" -> "10 ml". */
+export function formatDose(amount: number, unit: DoseUnit): string {
+  const label = amount === 1 ? UNIT_LABELS[unit].one : UNIT_LABELS[unit].many;
+  return `${amount} ${label}`;
+}
+
+/** Reads "2 tablets" back into parts. Returns null for older values like "500mg". */
+export function parseDose(text: string): { amount: string; unit: DoseUnit } | null {
+  const match = text.trim().match(/^(\d+(?:[.,]\d+)?)\s*([a-zA-Z]+)$/);
+  if (!match) return null;
+  const word = match[2].toLowerCase();
+  const unit = (Object.keys(UNIT_LABELS) as DoseUnit[]).find(
+    (u) => UNIT_LABELS[u].one === word || UNIT_LABELS[u].many === word
+  );
+  return unit ? { amount: match[1].replace(",", "."), unit } : null;
+}
+
+/** "Metformin 500 mg", or just "Metformin" when no strength was entered. */
+export function medicationTitle(medication: Pick<Medication, "name" | "strength">): string {
+  return medication.strength ? `${medication.name} ${medication.strength}` : medication.name;
+}
+
+
+/** The short line under a medication name, e.g. "1 tablet · After food". */
 export function describeMedicationLine(
-  medication: Pick<Medication, "form" | "instructions">
+  medication: Pick<Medication, "dosage" | "instructions">
 ): string | undefined {
-  const parts = [medication.form ? formLabel(medication.form) : undefined, medication.instructions].filter(Boolean);
+  const parts = [medication.dosage, medication.instructions].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
@@ -93,48 +146,4 @@ export function dosesScheduledToday(med: Medication, now: Date): Date[] {
   return med.schedule.times
     .map((time) => timeStringToDate(time, now))
     .filter((date) => date.getTime() >= startsAt);
-}
-
-export type DoseUnit = "mg" | "mcg" | "g" | "ml" | "tablet" | "capsule" | "puff" | "drop" | "unit";
-
-const UNIT_LABELS: Record<DoseUnit, { one: string; many: string }> = {
-  mg: { one: "mg", many: "mg" },
-  mcg: { one: "mcg", many: "mcg" },
-  g: { one: "g", many: "g" },
-  ml: { one: "ml", many: "ml" },
-  tablet: { one: "tablet", many: "tablets" },
-  capsule: { one: "capsule", many: "capsules" },
-  puff: { one: "puff", many: "puffs" },
-  drop: { one: "drop", many: "drops" },
-  unit: { one: "unit", many: "units" },
-};
-
-/** First unit in each list is the default when the form changes. */
-export const UNITS_BY_FORM: Record<MedicationForm, DoseUnit[]> = {
-  tablet: ["tablet", "mg", "mcg", "g"],
-  capsule: ["capsule", "mg", "mcg"],
-  liquid: ["ml", "mg", "drop"],
-  injection: ["ml", "unit", "mg", "mcg"],
-  inhaler: ["puff", "mcg"],
-  other: ["unit", "mg", "mcg", "g", "ml", "tablet", "capsule", "puff", "drop"],
-};
-
-export const unitOptions = (form: MedicationForm): Option<DoseUnit>[] =>
-  UNITS_BY_FORM[form].map((u) => ({ value: u, label: UNIT_LABELS[u].many }));
-
-/** "2", "tablet" -> "2 tablets"; "1", "tablet" -> "1 tablet"; "500", "mg" -> "500 mg" */
-export function formatDosage(amount: string, unit: DoseUnit): string {
-  const label = Number(amount) === 1 ? UNIT_LABELS[unit].one : UNIT_LABELS[unit].many;
-  return `${amount} ${label}`;
-}
-
-/** Reads "2 tablets" / "500mg" back into parts. Returns null for older free-text values. */
-export function parseDosage(text: string): { amount: string; unit: DoseUnit } | null {
-  const m = text.trim().match(/^(\d+(?:\.\d+)?)\s*([a-zA-Z]+)$/);
-  if (!m) return null;
-  const word = m[2].toLowerCase();
-  const unit = (Object.keys(UNIT_LABELS) as DoseUnit[]).find(
-    (u) => UNIT_LABELS[u].one === word || UNIT_LABELS[u].many === word
-  );
-  return unit ? { amount: m[1], unit } : null;
 }

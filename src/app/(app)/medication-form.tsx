@@ -22,14 +22,14 @@ import {
   DoseUnit,
   FOOD_OPTIONS,
   FORM_OPTIONS,
-  formatDosage,
+  formatDose,
   Frequency,
   FREQUENCY_OPTIONS,
   frequencyCount,
   frequencyFromCount,
-  parseDosage,
+  parseDose,
   unitOptions,
-  UNITS_BY_FORM
+  UNITS_BY_FORM,
 } from "@/utils/medication";
 import { validateName } from "@/utils/validation";
 import { Ionicons } from "@expo/vector-icons";
@@ -84,9 +84,10 @@ export default function MedicationFormScreen() {
   );
   const [name, setName] = useState("");
   //const [dosage, setDosage] = useState("");
+  const [form, setForm] = useState<MedicationForm>("tablet");
   const [amount, setAmount] = useState("");
   const [unit, setUnit] = useState<DoseUnit>("tablet"); 
-  const [form, setForm] = useState<MedicationForm>("tablet");
+  const [strength, setStrength] = useState("");
   const [frequency, setFrequency] = useState<Frequency>("twice");
   const [times, setTimes] = useState<Date[]>(defaultTimes("twice"));
   const [food, setFood] = useState<string | null>("After food");
@@ -120,15 +121,27 @@ export default function MedicationFormScreen() {
         if (!active) return;
         setMembers(list);
         if (med) {
-          const parsed = parseDosage(med.dosage);
           const sorted = [...med.schedule.times].sort();
+          const medForm = med.form ?? "tablet";
+          const parsed = parseDose(med.dosage);
           setExisting(med);
           setMemberId(med.memberId);
           setName(med.name);
           //setDosage(med.dosage);
-          setForm(med.form ?? "tablet");
-          setAmount(parsed?.amount ?? "");
-          setUnit(parsed?.unit ?? UNITS_BY_FORM[med.form ?? "tablet"][0]);
+          setForm(medForm);
+          if (parsed && UNITS_BY_FORM[medForm].includes(parsed.unit)) {
+            setAmount(parsed.amount);
+            setUnit(parsed.unit);
+            setStrength(med.strength ?? "");
+          } else {
+            // Older entry such as "500mg": that is a strength, not an amount per dose.
+            // Leave the amount empty so the person confirms what they actually take each time.
+            setAmount("");
+            setUnit(UNITS_BY_FORM[medForm][0]);
+            setStrength(med.strength ?? med.dosage);
+          }
+          //setAmount(parsed?.amount ?? "");
+          //setUnit(parsed?.unit ?? UNITS_BY_FORM[med.form ?? "tablet"][0]);
           setFrequency(frequencyFromCount(sorted.length));
           setTimes(sorted.slice(0, 4).map((t) => timeStringToDate(t)));
           setFood(med.instructions ?? null);
@@ -168,6 +181,12 @@ export default function MedicationFormScreen() {
   const clearTimeErrors = () =>
   setErrors((e) => ({ ...e, time0: undefined, time1: undefined, time2: undefined, time3: undefined }));
 
+  function changeForm(next: MedicationForm) {
+    setForm(next);
+    // Keep the unit if it still makes sense for this form; otherwise use the form's default.
+    setUnit((prev) => (UNITS_BY_FORM[next].includes(prev) ? prev : UNITS_BY_FORM[next][0]));
+  }
+
   function changeFrequency(next: Frequency) {
     setFrequency(next);
     // Keep times already chosen; fill any new slots with the defaults.
@@ -180,23 +199,19 @@ export default function MedicationFormScreen() {
     clearTimeErrors();
   }
 
-  function changeForm(next: MedicationForm) {
-    setForm(next);
-    setUnit((prev) => (UNITS_BY_FORM[next].includes(prev) ? prev : UNITS_BY_FORM[next][0]));
-    clearError("dosage"); // if you added clearError earlier
-  }
-
   async function handleSave() {
     if (!familyId) return;
     const count = frequencyCount(frequency);
     const activeTimes = times.slice(0, count);
-    const amountNumber = Number(amount.trim().replace(",", "."));
+    const amountNumber = Number(amount.trim().replace(",", "."))
+    const amountValid = amount.trim() !== "" && Number.isFinite(amountNumber) && amountNumber > 0;
 
     const next: Record<string, string | undefined> = {
       member: memberId ? undefined : "Choose who this is for.",
       name: validateName(name) ? "Enter the medication name." : undefined,
       //dosage: dosage.trim() ? undefined : "Enter the dosage, like 500mg.",
-      dosage: Number.isFinite(amountNumber) && amountNumber > 0 ? undefined : "Enter an amount, like 1 or 500.",
+      //dosage: Number.isFinite(amountNumber) && amountNumber > 0 ? undefined : "Enter an amount, like 1 or 500.",
+      dosage: amountValid ? undefined : "Enter how much to take, like 1 or 2.",
       startDate: startDate ? undefined : "Choose a start date.",
     };
     activeTimes.forEach((t, i) => {
@@ -208,6 +223,7 @@ export default function MedicationFormScreen() {
     setFormError(null);
     if (Object.values(next).some(Boolean) || !memberId || !startDate) return;
 
+    const dosage = formatDose(amountNumber, unit);
     const schedule = {
       times: activeTimes.map(dateToTimeString).sort(),
       // Weekday schedules are not editable here yet, so keep any that already exist.
@@ -221,7 +237,9 @@ export default function MedicationFormScreen() {
         await updateMedication(existing.medicationId, {
           name,
           //dosage,
-          dosage: formatDosage(String(amountNumber), unit),
+          //dosage: formatDosage(String(amountNumber), unit),
+          dosage,
+          strength, // empty string clears it
           form,
           instructions: food ?? "",
           notes,
@@ -240,7 +258,9 @@ export default function MedicationFormScreen() {
           memberId,
           name,
           //dosage,
-          dosage: formatDosage(String(amountNumber), unit),
+          //dosage: formatDosage(String(amountNumber), unit),
+          dosage,
+          strength,
           form,
           instructions: food ?? undefined,
           notes,
@@ -265,6 +285,7 @@ export default function MedicationFormScreen() {
   }
 
   const title = editing ? "Edit medication" : "Add medication";
+  const unitChoices = unitOptions(form);
   const count = frequencyCount(frequency);
   const editingMemberName = members.find((m) => m.memberId === memberId)?.name;
 
@@ -332,7 +353,7 @@ export default function MedicationFormScreen() {
 
           <Select label="Form" options={FORM_OPTIONS} value={form} onChange={changeForm} />
 
-          <View style={styles.pair}>
+          {/* <View style={styles.pair}>
             <View style={styles.half}>
               <TextField
                 label="Amount per dose"
@@ -346,6 +367,33 @@ export default function MedicationFormScreen() {
             </View>
             <View style={styles.half}>
               <Select label="Unit" options={unitOptions(form)} value={unit} onChange={setUnit} />
+            </View>
+          </View> */}
+
+          <View style={styles.pair}>
+            <View style={styles.half}>
+              <TextField
+                label="How much each time?"
+                //placeholder="1"
+                value={amount}
+                onChangeText={(v) => {
+                  setAmount(v);
+                  clearError("dosage");
+                }}
+                keyboardType="decimal-pad"
+                autoComplete="off"
+                error={errors.dosage}
+              />
+            </View>
+            <View style={styles.half}>
+              {unitChoices.length > 1 ? (
+                <Select label="Unit" options={unitChoices} value={unit} onChange={setUnit} />
+              ) : (
+                <View style={styles.readOnly}>
+                  <AppText variant="label">Unit</AppText>
+                  <AppText>{unitChoices[0].label}</AppText>
+                </View>
+              )}
             </View>
           </View>
 

@@ -30,7 +30,8 @@ export interface CreateMedicationInput {
   familyId: string;
   memberId: string;
   name: string;
-  dosage: string;
+  dosage: string; // amount per dose, e.g. "1 tablet"
+  strength?: string; // optional label strength, e.g. "500 mg"
   instructions?: string;
   form?: MedicationForm;
   notes?: string;
@@ -42,6 +43,7 @@ export interface CreateMedicationInput {
 export interface UpdateMedicationInput {
   name?: string;
   dosage?: string;
+  strength?: string; // empty string clears it
   instructions?: string;
   form?: MedicationForm;
   notes?: string;
@@ -90,6 +92,7 @@ export async function createMedication(
     memberId: input.memberId,
     name: input.name.trim(),
     dosage: input.dosage.trim(),
+    strength: input.strength?.trim() || undefined,
     instructions: input.instructions?.trim() || undefined,
     form: input.form,
     notes: input.notes?.trim() || undefined,
@@ -161,6 +164,7 @@ export async function updateMedication(
     stripUndefined({
       name: updates.name?.trim(),
       dosage: updates.dosage?.trim(),
+      strength: updates.strength?.trim(),
       instructions: updates.instructions?.trim(),
       form: updates.form,
       notes: updates.notes?.trim(),

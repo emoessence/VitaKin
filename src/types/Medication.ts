@@ -14,7 +14,9 @@ export interface Medication {
   familyId: string; // denormalised for Firestore Security Rules
   memberId: string;
   name: string;
-  dosage: string; // e.g. "500 mg", "2 tablets"
+  //dosage: string; // e.g. "500 mg", "2 tablets"
+  dosage: string; // what is taken each time, in everyday units, e.g. "1 tablet", "2 puffs", "10 ml"
+  strength?: string; // optional, from the label, e.g. "500 mg"
   instructions?: string; // food timing, e.g. "After food"
   form?: MedicationForm; // Add / Edit medication form
   notes?: string; // free-text notes
