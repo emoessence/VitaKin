@@ -1,10 +1,16 @@
 //functions/src/index.ts
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { initializeApp } from "firebase-admin/app";
-import { DocumentReference, getFirestore, Timestamp, type Transaction } from "firebase-admin/firestore";
+import {
+  DocumentReference,
+  getFirestore,
+  Timestamp,
+  type QueryDocumentSnapshot,
+  type Transaction
+} from "firebase-admin/firestore";
 import { defineSecret } from "firebase-functions/params";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { lookupNames } from "./medicineNames";
 
 const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
@@ -17,10 +23,10 @@ const REGION = "asia-southeast1";
 /** 32 characters, no 0/O/1/I so codes survive being read out or typed. */
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 8;
-const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_FAILED_ATTEMPTS = 10;
 const ATTEMPT_WINDOW_MS = 60 * 60 * 1000;
-const INVALID_CODE = "That code is not valid or has expired.";
+const INVALID_CODE = "That code is not valid.";
 
 type Role = "caregiver" | "dependent";
 
@@ -35,10 +41,49 @@ const normalise = (raw: unknown) =>
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "");
 
+/** Only the hash is stored; it is also the invite document ID (= inviteId). */
+const hashCode = (code: string) => createHash("sha256").update(code).digest("hex");
+
+/** Throws a specific message for codes that exist but cannot be used. */
+function assertUsable(invite: FirebaseFirestore.DocumentData, now: number): void {
+  if (invite.status === "accepted") throw new HttpsError("failed-precondition", "This code has already been used.");
+  if (invite.status === "revoked") throw new HttpsError("failed-precondition", "This code was cancelled. Ask for a new one.");
+  if (invite.status !== "open" || invite.expiresAt.toMillis() < now) {
+    throw new HttpsError("failed-precondition", "This code has expired. Ask for a new one.");
+  }
+}
+
+/** Shared guess throttle for validateInvite and acceptInvite. */
+async function guardAttempts(uid: string) {
+  const ref = db.doc(`inviteAttempts/${uid}`);
+  const data = (await ref.get()).data() as { count: number; windowStart: number } | undefined;
+  const now = Date.now();
+  const inWindow = !!data && now - data.windowStart < ATTEMPT_WINDOW_MS;
+  if (inWindow && data!.count >= MAX_FAILED_ATTEMPTS) {
+    throw new HttpsError("resource-exhausted", "Too many attempts. Please try again later.");
+  }
+  return {
+    now,
+    fail: async (): Promise<never> => {
+      await ref.set({
+        count: inWindow ? data!.count + 1 : 1,
+        windowStart: inWindow ? data!.windowStart : now,
+      });
+      throw new HttpsError("not-found", INVALID_CODE);
+    },
+    clear: () => ref.delete().catch(() => undefined),
+  };
+}
+const MAX_MOVE_DOCS = 2000;
+
+/** Collections keyed by familyId that hold a family's health data. */
+const DATA_COLLECTIONS = ["medications", "appointments", "reminders", "healthRecords", "familyHealthHistory"];
+
 /**
- * Caregiver creates a single-use code (7 days).
- *  - role "dependent": links an existing managed profile (memberId) to whoever redeems it.
- *  - role "caregiver": grants caregiver access; only the family group owner may do this.
+ * Creates a single-use code (24 hours).
+ *  - memberId given: links that unlinked profile to whoever redeems it (caregiver or dependent).
+ *  - memberId omitted: the joiner brings their own profile (and any records they already have).
+ * Dependent codes: any caregiver. Caregiver codes: the family owner only.
  */
 export const createInvite = onCall({ region: REGION }, async (request) => {
   const uid = request.auth?.uid;
@@ -65,39 +110,36 @@ export const createInvite = onCall({ region: REGION }, async (request) => {
   }
 
   let memberRef: DocumentReference | null = null;
-  if (role === "dependent") {
-    if (!memberId) throw new HttpsError("invalid-argument", "Choose a family member to link.");
+  let openQuery = db.collection("invites").where("familyId", "==", familyId).where("status", "==", "open");
+  if (memberId) {
     memberRef = db.doc(`familyMembers/${memberId}`);
     const member = await memberRef.get();
     if (!member.exists || member.data()?.familyId !== familyId) {
       throw new HttpsError("not-found", "This profile could not be found.");
     }
-    if (member.data()?.linkStatus === "linked") {
+    if (member.data()?.linkStatus === "linked" || member.data()?.linkedUserId) {
       throw new HttpsError("failed-precondition", "This profile is already linked to an account.");
     }
+    openQuery = openQuery.where("memberId", "==", memberId);
+  } else {
+    // Profile-less codes: a new one replaces the open one of the same role.
+    openQuery = openQuery.where("memberId", "==", null).where("role", "==", role);
   }
 
-  // A new code replaces any open one for the same profile.
   const batch = db.batch();
-  if (memberRef) {
-    const open = await db
-      .collection("invites")
-      .where("familyId", "==", familyId)
-      .where("memberId", "==", memberId)
-      .where("status", "==", "open")
-      .get();
-    open.forEach((d) => batch.update(d.ref, { status: "revoked" }));
-  }
+  (await openQuery.get()).forEach((d) => batch.update(d.ref, { status: "revoked", revokedBy: uid }));
 
   let code = makeCode();
-  for (let i = 0; i < 5 && (await db.doc(`invites/${code}`).get()).exists; i++) code = makeCode();
+  for (let i = 0; i < 5 && (await db.doc(`invites/${hashCode(code)}`).get()).exists; i++) code = makeCode();
+  const inviteId = hashCode(code);
 
   const expiresAt = Timestamp.fromMillis(Date.now() + INVITE_TTL_MS);
-  batch.create(db.doc(`invites/${code}`), {
-    code,
+  batch.create(db.doc(`invites/${inviteId}`), {
+    inviteId,
+    codeHash: inviteId,
     familyId,
     role,
-    ...(memberId ? { memberId } : {}),
+    memberId: memberId ?? null,
     createdBy: uid,
     createdAt: Timestamp.now(),
     expiresAt,
@@ -106,109 +148,238 @@ export const createInvite = onCall({ region: REGION }, async (request) => {
   if (memberRef) batch.update(memberRef, { linkStatus: "pending" });
   await batch.commit();
 
-  return { code, expiresAt: expiresAt.toMillis() };
+  return { code, inviteId, role, expiresAt: expiresAt.toMillis() };
 });
 
-/** Collections keyed by familyId that hold a family's health data. */
-const DATA_COLLECTIONS = ["medications", "appointments", "reminders", "healthRecords", "familyHealthHistory"];
+/** Confirmation-screen data only: no health data, no hashes. */
+export const validateInvite = onCall({ region: REGION }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError("unauthenticated", "Please log in.");
+  const guard = await guardAttempts(uid);
 
-/**
- * A user who is already in a family may only move if that family is an empty one of their own:
- * they created it, they are its only access holder and only member, and it holds no health data.
- * Returns the documents to delete, or throws.
- */
-async function emptySoloFamilyRefs(tx: Transaction, uid: string, familyId: string): Promise<DocumentReference[]> {
-  const notEmpty = () =>
-    new HttpsError(
-      "failed-precondition",
-      "You already belong to a family with other members or health records, so you cannot join another."
-    );
-  const groupRef = db.doc(`familyGroups/${familyId}`);
-  const [group, access, members] = await Promise.all([
-    tx.get(groupRef),
-    tx.get(db.collection("familyAccess").where("familyId", "==", familyId)),
-    tx.get(db.collection("familyMembers").where("familyId", "==", familyId)),
-  ]);
-  if (group.data()?.createdBy !== uid || access.size !== 1 || members.size > 1) throw notEmpty();
-  if (members.size === 1 && members.docs[0].data().linkedUserId !== uid) throw notEmpty();
-  for (const name of DATA_COLLECTIONS) {
-    const snap = await tx.get(db.collection(name).where("familyId", "==", familyId).limit(1));
-    if (!snap.empty) throw notEmpty();
+  const code = normalise(request.data?.code);
+  if (code.length !== CODE_LENGTH) return guard.fail();
+  const invite = (await db.doc(`invites/${hashCode(code)}`).get()).data();
+  if (!invite) return guard.fail();
+  assertUsable(invite, guard.now);
+
+  const family = await db.doc(`familyGroups/${invite.familyId}`).get();
+  if (!family.exists) return guard.fail();
+
+  const mine = await db.collection("familyAccess").where("userId", "==", uid).limit(1).get();
+  if (!mine.empty && mine.docs[0].get("familyId") === invite.familyId) {
+    throw new HttpsError("failed-precondition", "You are already in this family.");
   }
-  return [groupRef, ...access.docs.map((d) => d.ref), ...members.docs.map((d) => d.ref)];
+
+  const owner = await db
+    .collection("familyMembers")
+    .where("familyId", "==", invite.familyId)
+    .where("linkedUserId", "==", family.data()?.createdBy)
+    .limit(1)
+    .get();
+  const ownerName = (owner.docs[0]?.get("name") as string | undefined)?.trim().split(/\s+/)[0];
+
+  let memberName: string | undefined;
+  if (invite.memberId) {
+    const member = await db.doc(`familyMembers/${invite.memberId}`).get();
+    if (!member.exists || member.data()?.linkStatus === "linked") return guard.fail();
+    memberName = member.data()?.name as string;
+  }
+
+  return {
+    role: invite.role as Role,
+    familyName: ownerName ? `${ownerName}'s family group` : "a family group",
+    memberName,
+    newProfile: !invite.memberId,
+    moving: !mine.empty,
+    expiresAt: invite.expiresAt.toMillis() as number,
+  };
+});
+
+// ---------- moving a person out of their own (solo) family ----------
+
+interface MovePlan {
+  groupRef: DocumentReference;
+  accessRef: DocumentReference;
+  /** The person's own profile in the old family, if it exists. */
+  ownMember: QueryDocumentSnapshot | null;
+  /** Every doc whose familyId must change (records and dose logs). */
+  records: DocumentReference[];
+  dismissals: QueryDocumentSnapshot[];
+  openInvites: DocumentReference[];
 }
 
 /**
- * The signed-in user redeems a code. In ONE transaction: grant familyAccess,
- * link the member (dependent invites) and mark the invite used.
+ * A user already in a family may only move if they are alone in a family they created:
+ * one access holder, at most their own profile, and no records for anyone else.
+ * Reads only; the caller does the writes. Throws if the move is not allowed.
+ */
+async function planMove(tx: Transaction, uid: string, familyId: string): Promise<MovePlan> {
+  const groupRef = db.doc(`familyGroups/${familyId}`);
+  const [group, access, members, invites, dismissed] = await Promise.all([
+    tx.get(groupRef),
+    tx.get(db.collection("familyAccess").where("familyId", "==", familyId)),
+    tx.get(db.collection("familyMembers").where("familyId", "==", familyId)),
+    tx.get(db.collection("invites").where("familyId", "==", familyId).where("status", "==", "open")),
+    tx.get(db.collection("dismissedSuggestions").where("familyId", "==", familyId)),
+  ]);
+
+  if (group.data()?.createdBy !== uid) {
+    throw new HttpsError("failed-precondition", "You are already a member of another family.");
+  }
+  const notAlone = () =>
+    new HttpsError(
+      "failed-precondition",
+      "Your current family has other people (or their records), so you cannot join another family."
+    );
+  if (access.size !== 1 || access.docs[0].get("userId") !== uid || members.size > 1) throw notAlone();
+  const ownMember = members.docs[0] ?? null;
+  if (ownMember && ownMember.get("linkedUserId") !== uid) throw notAlone();
+  const ownId = ownMember?.id ?? null;
+
+  const records: DocumentReference[] = [];
+  for (const name of DATA_COLLECTIONS) {
+    const snap = await tx.get(db.collection(name).where("familyId", "==", familyId));
+    for (const d of snap.docs) {
+      if (d.get("memberId") !== ownId) throw notAlone();
+      records.push(d.ref);
+      if (name === "medications") {
+        const logs = await tx.get(d.ref.collection("doseLogs"));
+        logs.docs.forEach((l) => records.push(l.ref));
+      }
+    }
+  }
+  if (records.length > MAX_MOVE_DOCS) {
+    throw new HttpsError("failed-precondition", "You have too many records to move at once.");
+  }
+
+  return {
+    groupRef,
+    accessRef: access.docs[0].ref,
+    ownMember,
+    records,
+    dismissals: dismissed.docs.filter((d) => d.get("memberId") === ownId),
+    openInvites: invites.docs.map((d) => d.ref),
+  };
+}
+
+/** Name and date of birth for someone joining without an existing profile. */
+function parseProfile(raw: unknown): { name: string; dob: Date } | null {
+  const p = (raw ?? {}) as { name?: unknown; dateOfBirth?: unknown };
+  const name = String(p.name ?? "").trim();
+  const ms = Number(p.dateOfBirth);
+  if (!name || name.length > 100 || !Number.isFinite(ms)) return null;
+  const dob = new Date(ms);
+  if (dob.getTime() > Date.now() || dob.getFullYear() < 1900) return null;
+  return { name, dob };
+}
+
+/**
+ * Redeems a code in ONE transaction. The invite status is re-checked inside it, so two
+ * simultaneous attempts cannot both succeed.
+ *  - code with a profile: link that profile. The joiner's old solo family must hold no records.
+ *  - code without a profile: use the joiner's own profile (moved here with all its records),
+ *    or create one from `profile` if they have none.
  */
 export const acceptInvite = onCall({ region: REGION }, async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError("unauthenticated", "Please log in.");
-
-  // Best-effort throttle against guessing codes.
-  const attemptsRef = db.doc(`inviteAttempts/${uid}`);
-  const attempts = (await attemptsRef.get()).data() as { count: number; windowStart: number } | undefined;
-  const now = Date.now();
-  const inWindow = !!attempts && now - attempts.windowStart < ATTEMPT_WINDOW_MS;
-  if (inWindow && attempts!.count >= MAX_FAILED_ATTEMPTS) {
-    throw new HttpsError("resource-exhausted", "Too many attempts. Please try again later.");
-  }
-  const fail = async (): Promise<never> => {
-    await attemptsRef.set({
-      count: inWindow ? attempts!.count + 1 : 1,
-      windowStart: inWindow ? attempts!.windowStart : now,
-    });
-    throw new HttpsError("not-found", INVALID_CODE);
-  };
+  const guard = await guardAttempts(uid);
 
   const code = normalise(request.data?.code);
-  if (code.length !== CODE_LENGTH) return fail();
+  if (code.length !== CODE_LENGTH) return guard.fail();
+  const profile = parseProfile(request.data?.profile);
 
-  const inviteRef = db.doc(`invites/${code}`);
+  const inviteRef = db.doc(`invites/${hashCode(code)}`);
   const result = await db.runTransaction(async (tx) => {
-    // All reads first, then writes.
-    const inviteSnap = await tx.get(inviteRef);
-    const invite = inviteSnap.data();
-    if (!invite || invite.status !== "open" || invite.expiresAt.toMillis() < now) return null;
+    // ---- reads ----
+    const invite = (await tx.get(inviteRef)).data();
+    if (!invite) return null;
+    assertUsable(invite, Date.now());
+    const targetId = invite.familyId as string;
 
-    const targetFamily = await tx.get(db.doc(`familyGroups/${invite.familyId}`));
-    if (!targetFamily.exists) return null;
+    if (!(await tx.get(db.doc(`familyGroups/${targetId}`))).exists) return null;
 
-    // Already in a family: only allowed to move out of an empty family of their own.
     const existing = await tx.get(db.collection("familyAccess").where("userId", "==", uid).limit(1));
-    let discard: DocumentReference[] = [];
+    let plan: MovePlan | null = null;
     if (!existing.empty) {
-      const currentFamilyId = existing.docs[0].data().familyId as string;
-      if (currentFamilyId === invite.familyId) {
-        throw new HttpsError("failed-precondition", "You are already in this family.");
+      const currentId = existing.docs[0].data().familyId as string;
+      if (currentId === targetId) throw new HttpsError("failed-precondition", "You are already in this family.");
+      plan = await planMove(tx, uid, currentId);
+    }
+
+    const linkRef = invite.memberId ? db.doc(`familyMembers/${invite.memberId}`) : null;
+    if (linkRef) {
+      const member = await tx.get(linkRef);
+      const m = member.data();
+      if (!m || m.familyId !== targetId || m.linkStatus === "linked" || m.linkedUserId) return null;
+      if (plan && plan.records.length > 0) {
+        throw new HttpsError(
+          "failed-precondition",
+          "You already have health records. Ask for a code that is not tied to a profile, so your records can move with you."
+        );
       }
-      discard = await emptySoloFamilyRefs(tx, uid, currentFamilyId);
+    } else if (!plan?.ownMember && !profile) {
+      throw new HttpsError("invalid-argument", "Enter your name and date of birth to join.");
     }
 
-    let memberRef: DocumentReference | null = null;
-    if (invite.role === "dependent") {
-      memberRef = db.doc(`familyMembers/${invite.memberId}`);
-      const member = await tx.get(memberRef);
-      if (!member.exists || member.data()?.linkStatus === "linked") return null;
+    // ---- writes ----
+    if (plan) {
+      tx.delete(plan.groupRef);
+      tx.delete(plan.accessRef);
+      plan.openInvites.forEach((r) => tx.update(r, { status: "revoked", revokedBy: uid }));
+
+      if (linkRef) {
+        // Linking to an existing profile: the old, record-free profile is not needed.
+        if (plan.ownMember) tx.delete(plan.ownMember.ref);
+        plan.dismissals.forEach((d) => tx.delete(d.ref));
+      } else if (plan.ownMember) {
+        // Bring the person's own profile and records into the new family.
+        const relationship = plan.ownMember.get("relationship") as string;
+        tx.update(plan.ownMember.ref, {
+          familyId: targetId,
+          // "Self" only made sense in their own family.
+          relationship: relationship === "Self" ? "Other relative" : relationship,
+        });
+        plan.records.forEach((r) => tx.update(r, { familyId: targetId }));
+        plan.dismissals.forEach((d) => {
+          // The family ID is part of these documents' IDs, so they are re-created.
+          const id = `${targetId}_${d.get("memberId")}_${d.get("guidelineId")}_${d.get("doseNumber") ?? 0}`;
+          tx.set(db.doc(`dismissedSuggestions/${id}`), { ...d.data(), familyId: targetId });
+          tx.delete(d.ref);
+        });
+      }
     }
 
-    discard.forEach((ref) => tx.delete(ref));
-    const accessId = `${invite.familyId}_${uid}`;
+    if (linkRef) {
+      tx.update(linkRef, { linkedUserId: uid, linkStatus: "linked" });
+    } else if (!plan?.ownMember && profile) {
+      const ref = db.collection("familyMembers").doc();
+      tx.set(ref, {
+        memberId: ref.id,
+        familyId: targetId,
+        name: profile.name,
+        dateOfBirth: Timestamp.fromDate(profile.dob),
+        relationship: "Other relative", // the owner can change it with "Edit relationship"
+        linkedUserId: uid,
+        linkStatus: "linked",
+      });
+    }
+
+    const accessId = `${targetId}_${uid}`;
     tx.set(db.doc(`familyAccess/${accessId}`), {
       accessId,
-      familyId: invite.familyId,
+      familyId: targetId,
       userId: uid,
       accessRole: invite.role,
       grantedAt: Timestamp.now(),
     });
-    if (memberRef) tx.update(memberRef, { linkedUserId: uid, linkStatus: "linked" });
     tx.update(inviteRef, { status: "accepted", acceptedBy: uid, acceptedAt: Timestamp.now() });
-    return { familyId: invite.familyId as string, role: invite.role as Role };
+    return { familyId: targetId, role: invite.role as Role };
   });
 
-  if (!result) return fail();
-  await attemptsRef.delete().catch(() => undefined);
+  if (!result) return guard.fail();
+  await guard.clear();
   return result;
 });
 
@@ -345,4 +516,7 @@ export const getMedicationInfo = onCall(
   }
 );
 
+export * from "./missedDoses";
+export * from "./reminders";
 export * from "./suggestions";
+

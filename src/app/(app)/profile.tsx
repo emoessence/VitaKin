@@ -9,6 +9,8 @@ import { Screen } from "@/components/Screen";
 import { useToast } from "@/components/Toast";
 import { spacing } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
+import { isFamilyCreator } from "@/services/familyService";
+import { unregisterPush } from "@/services/pushService";
 import { Stack, useRouter } from "expo-router";
 import { ReactNode, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -34,11 +36,13 @@ export default function ProfileScreen() {
 
   const ownMember = familyContext?.ownMember;
   const isCaregiver = familyContext?.access.accessRole === "caregiver";
-  const comingSoon = () => toast.show("This is coming soon.", "info");
+  // Only the family owner can move to another family (and only if theirs is empty).
+  const isOwner = !!familyContext && isFamilyCreator(familyContext.family, familyContext.access.userId);
 
   async function handleLogout() {
     setLoggingOut(true);
     try {
+      await unregisterPush();
       await signOut();
       // The route guard moves us to login once the session ends.
     } catch {
@@ -81,6 +85,13 @@ export default function ProfileScreen() {
             label="Manage family access"
             onPress={() => router.push("/family-access")}
           />
+          {isOwner && (
+            <ListRow
+              topDivider
+              label="Join a family"
+              onPress={() => router.push("/join-another-family")}
+            />
+          )}
         </Section>
       ) : (
         <Section title="My Data and Access">

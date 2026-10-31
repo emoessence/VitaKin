@@ -7,9 +7,7 @@
     "icon": "./assets/images/icon.png",
     "scheme": "vitakin",
     "userInterfaceStyle": "automatic",
-    "ios": {
-      //"icon": "./assets/expo.icon"
-    },
+    "ios": {},
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
@@ -34,11 +32,23 @@
         }
       ],
       "expo-status-bar",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-image",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "608f82b8-04d2-435e-9915-ac2e7e2e2403"
+      }
     }
   }
 }

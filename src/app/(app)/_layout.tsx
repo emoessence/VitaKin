@@ -1,9 +1,13 @@
 //src/app/(app)/_layout.tsx
+import { useAuth } from "@/context/AuthContext";
+import { useNotificationRouting } from "@/hooks/useNotificationRouting";
 import { useStackOptions } from "@/hooks/useStackOptions";
+import { registerForPush } from "@/services/pushService";
 import { Stack } from "expo-router";
+import { useEffect } from "react";
 
 // Open on the tabs, not on whichever file in the group Expo Router lists first.
-export const unstable_settings = { initialRouteName: "(tabs)" };
+export const unstable_settings = { anchor: "(tabs)" };
 
 /**
  * Stack for everything after login. The tabs hide this header (they own their UI);
@@ -12,6 +16,11 @@ export const unstable_settings = { initialRouteName: "(tabs)" };
  */
 export default function AppLayout() {
   const options = useStackOptions();
+  const { user } = useAuth();
+  useNotificationRouting();
+  useEffect(() => {
+    if (user) registerForPush(user.userId).catch(() => undefined);
+  }, [user?.userId]);
   
   return (
     <Stack screenOptions={{ ...options, headerShown: false }}>

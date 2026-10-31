@@ -148,18 +148,19 @@ service cloud.firestore {
                       || resource.data.get('linkedUserId', null) == request.auth.uid);
 
       allow create: if isCaregiver(request.resource.data.familyId)
-                    && request.resource.data.memberId == memberId;
+                    && request.resource.data.memberId == memberId
+                    && request.resource.data.get('linkedUserId', null) == null
+                    && request.resource.data.linkStatus == 'none';
 
-      // Caregivers: full edit. Dependents: own profile only, and cannot
-      // change family, account type or link fields.
-      allow update: if (isCaregiver(resource.data.familyId)
-                        && request.resource.data.familyId == resource.data.familyId)
-                    || (isFamilyMember(resource.data.familyId)
-                        && resource.data.get('linkedUserId', null) == request.auth.uid
-                        && !request.resource.data.diff(resource.data).affectedKeys()
-                            .hasAny(['familyId', 'linkedUserId', 'accountType', 'linkStatus', 'memberId']));
+      allow update: if isFamilyMember(resource.data.familyId)
+                    && (isCaregiver(resource.data.familyId)
+                        || resource.data.get('linkedUserId', null) == request.auth.uid)
+                    && !request.resource.data.diff(resource.data).affectedKeys()
+                        .hasAny(['familyId', 'linkedUserId', 'linkStatus', 'memberId']);
 
-      allow delete: if isCaregiver(resource.data.familyId);
+      allow delete: if isCaregiver(resource.data.familyId)
+                    && resource.data.get('linkedUserId', null) == null;
+    
     }
 
     // ------------------------------------------------------------------
@@ -254,14 +255,24 @@ service cloud.firestore {
       allow delete: if canDeleteData();
     }
 
-    // ------------------------------------------------------------------
-    // invite
-    // ------------------------------------------------------------------
+    // Access for inviting new family members
     match /invites/{code} { 
       allow read, write: if false; 
     }
     match /inviteAttempts/{uid} { 
       allow read, write: if false; 
+    }
+
+    // Dismiss AI appointment/vaccination suggestions
+    match /dismissedSuggestions/{id} { allow read, write: if false; }
+
+    // Device push tokens: a user manages only their own; only the Cloud Functions read them.
+    match /pushTokens/{tokenId} {
+      allow create, update: if request.auth != null
+        && request.resource.data.userId == request.auth.uid
+        && tokenId.matches(request.auth.uid + '_.*');
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow read: if false;
     }
   }
 }
