@@ -41,6 +41,16 @@ const DIRECTION_ICON: Record<ReadingDirection, keyof typeof Ionicons.glyphMap> =
   steady: "arrow-forward",
 };
 
+type IconName = keyof typeof Ionicons.glyphMap;
+
+const HEALTH_ICON: Record<HealthRecord["type"], IconName> = {
+  heartRate: "heart-outline",
+  bloodPressure: "speedometer-outline",
+  //bodyTemperature: "thermometer-outline",
+  //oxygenSaturation: "water-outline",
+  bloodGlucose: "water",
+};
+
 async function loadHealth(ctx: FamilyContext | null): Promise<HealthData> {
   if (!ctx) return EMPTY;
   const { family, access, ownMember } = ctx;
@@ -80,14 +90,15 @@ interface ReadingCardProps {
 function ReadingCard({ record, member, memberLabel, onOpen }: ReadingCardProps) {
   const status = classifyReading(record);
   const attention = status.level === "attention";
+  const title = INDICATOR_LABELS[record.type];
   const value = formatReading(record);
   const when = formatReadingTime(record);
   const statusLabel = attention ? "Attention" : "Normal";
-  const spoken = [memberLabel, INDICATOR_LABELS[record.type], statusLabel, value, when, status.note]
+  const spoken = [memberLabel, title, statusLabel, value, when, status.note]
     .filter(Boolean)
     .join(", ");
 
-  return (
+  /* return (
     <ItemCard
       member={member}
       memberLabel={memberLabel}
@@ -102,6 +113,39 @@ function ReadingCard({ record, member, memberLabel, onOpen }: ReadingCardProps) 
       value={value}
       when={when}
       meta={<CardDetail icon={DIRECTION_ICON[status.direction]} text={status.note} />}
+      spoken={spoken}
+      accessibilityHint="Opens the trend and recent readings"
+      onOpen={onOpen}
+    />
+  ); */
+
+  const meta = (
+    <>
+      {/* <CardDetail text={value} /> */}
+      <CardDetail
+        icon={DIRECTION_ICON[status.direction]}
+        text={status.note}
+      />
+      <CardDetail icon="time-outline" text={when} />
+    </>
+  );
+
+  return (
+    <ItemCard
+      member={member}
+      memberLabel={memberLabel}
+      tone={attention ? "warning" : "default"}
+      right={
+        <CardTag
+          icon={attention ? "warning-outline" : "checkmark"}
+          label={statusLabel}
+          tone={attention ? "warning" : "success"}
+        />
+      }
+      chipIcon={HEALTH_ICON[record.type]}
+      //title={title}
+      title={value}
+      meta={meta}
       spoken={spoken}
       accessibilityHint="Opens the trend and recent readings"
       onOpen={onOpen}

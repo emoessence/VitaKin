@@ -1,5 +1,5 @@
 //src/components/ItemCard.tsx
-import { borderWidth, iconSize, spacing, touchTarget } from "@/constants";
+import { borderWidth, iconSize, radius, spacing, touchTarget } from "@/constants";
 import { useTheme } from "@/context/ThemeContext";
 import type { FamilyMember } from "@/types/FamilyMember";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,17 +18,16 @@ interface Props {
   memberLabel?: string;
   /** Top-right slot: a <CardTag> or a <CardMenuButton>. */
   right?: ReactNode;
-  /**
-   * alert = red tint (e.g. a missed dose); warning = amber tint (e.g. a reading that needs attention).
-   * Always pair a tint with a text label such as a "Missed" or "Attention" tag.
-   */
+  /** alert = red tint (e.g. a missed dose). Always pair it with a text label such as a "Missed" tag. */
   tone?: "default" | "alert" | "warning";
-  /** Large first line above the time, e.g. a health reading "128/82 mmHg". Omit for doses and appointments. */
-  value?: string;
-  /** Line next to the clock icon, e.g. "Today, 1:00 PM". */
-  when: string;
-  /** Line indented under the clock row, e.g. a medication name. Omit when `value` says it all. */
-  title?: string;
+  /** First line next to the clock icon, e.g. "Today, 1:00 PM". Not drawn when `chip` is set. */
+  when?: string;
+  /** Text chip for medication and appointment cards. */
+  chip?: string[];
+  /** Icon displayed instead of the text chip for health cards. */
+  chipIcon?: IconName;
+  /** Main line: the clock-row layout shows it under `when`; the chip layout shows it first. */
+  title: string;
   /** Extra rows under the title (<CardDetail> items). */
   meta?: ReactNode;
   /** Full sentence read by VoiceOver / TalkBack for the tappable area. */
@@ -49,8 +48,9 @@ export function ItemCard({
   memberLabel,
   right,
   tone = "default",
-  value,
   when,
+  chip,
+  chipIcon,
   title,
   meta,
   spoken,
@@ -58,7 +58,9 @@ export function ItemCard({
   onOpen,
   footer,
 }: Props) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
+  const chipMinWidth = Math.round((type.label.fontSize ?? 16) * 4.5);
+  /* const alert = tone === "alert"; */
   const tint =
     tone === "alert"
       ? { backgroundColor: colors.errorSoft, borderColor: colors.error, borderWidth: borderWidth.medium }
@@ -67,7 +69,13 @@ export function ItemCard({
         : undefined;
 
   return (
-    <Card style={tint}>
+    <Card
+      style={tint
+        /* alert
+          ? { backgroundColor: colors.errorSoft, borderColor: colors.error, borderWidth: borderWidth.medium }
+          : undefined */
+      }
+    >
       <View style={styles.top}>
         <View style={styles.who}>
           {memberLabel ? (
@@ -87,28 +95,61 @@ export function ItemCard({
         accessibilityRole={onOpen ? "button" : undefined}
         accessibilityLabel={spoken}
         accessibilityHint={onOpen ? accessibilityHint : undefined}
-        hitSlop={touchTarget.hitSlop}
-        style={[styles.info, !footer && styles.infoNoFooter]}
+        //style={chip ? styles.infoChip : styles.info}
+        style={chip || chipIcon ? styles.infoChip : styles.info}
       >
-        {value ? (
-          <AppText variant="h3" style={styles.value}>
-            {value}
-          </AppText>
-        ) : null}
-        <View style={styles.row}>
-          <Ionicons
-            name="time-outline"
-            size={iconSize.md}
-            color={colors.textPrimary}
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          />
-          <AppText variant="bodyLarge" style={styles.flex}>
-            {when}
-          </AppText>
-        </View>
-        {title ? <AppText style={styles.indent}>{title}</AppText> : null}
-        {meta ? <View style={[styles.meta, styles.indent]}>{meta}</View> : null}
+        {chip ||chipIcon ? (
+          <>
+            <View
+              style={[
+                styles.chip,
+                {
+                  minWidth: chipMinWidth,
+                  backgroundColor: tone === "alert" || tone === "warning" ? colors.background : colors.surface,
+                  borderColor: colors.background,
+                },
+              ]}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+            {chipIcon ? (
+              <Ionicons
+                name={chipIcon}
+                size={iconSize.lg}
+                color={colors.textPrimary}
+              />
+            ) : (
+              chip?.map((line, i) => (
+                <AppText key={i} variant="label" style={styles.chipText}>
+                  {line}
+                </AppText>
+              ))
+            )}
+            </View>
+
+            <View style={styles.chipBody}>
+              <AppText variant="bodyLarge">{title}</AppText>
+              {meta ? <View style={styles.meta}>{meta}</View> : null}
+            </View>
+          </>
+        ) : (
+          <>
+            <View style={styles.row}>
+              <Ionicons
+                name="time-outline"
+                size={iconSize.md}
+                color={colors.textPrimary}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
+              <AppText variant="bodyLarge" style={styles.flex}>
+                {when}
+              </AppText>
+            </View>
+            <AppText style={styles.indent}>{title}</AppText>
+            {meta ? <View style={[styles.meta, styles.indent]}>{meta}</View> : null}
+          </>
+        )}
       </Pressable>
 
       {footer ? <View style={styles.footer}>{footer}</View> : null}
@@ -144,14 +185,14 @@ export function CardTag({
 }
 
 /** "⋮" button for the top-right slot. */
-export function CardMenuButton({ label, onPress }: { label: string; onPress: () => void }) {
+/* export function CardMenuButton({ label, onPress }: { label: string; onPress: () => void }) {
   const { colors } = useTheme();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={styles.menu}>
       <Ionicons name="ellipsis-vertical" size={iconSize.md} color={colors.textPrimary} />
     </Pressable>
   );
-}
+} */
 
 /** One detail line for the `meta` slot. Muted by default; tone="success" for positive states. Icon is optional. */
 export function CardDetail({
@@ -188,7 +229,6 @@ export function CardDetail({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  value: { fontWeight: "700" },
   top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: spacing.lg },
   who: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flex: 1 },
   tag: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
@@ -202,7 +242,25 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   info: { gap: spacing.xs, paddingVertical: spacing.sm, minHeight: touchTarget.min },
-  infoNoFooter: { paddingBottom: 0 },
+  infoChip: {
+    flexDirection: "row",
+    alignItems: "stretch",   // was "flex-start"
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+    minHeight: touchTarget.min,
+  },
+  // Grows with the text size instead of wrapping or clipping.
+  chip: {
+    minWidth: 64,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: borderWidth.thin,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chipText: { textAlign: "center" },
+  chipBody: { flex: 1, gap: spacing.xs },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   meta: { gap: spacing.xs },
   indent: { marginLeft: iconSize.md + spacing.sm },

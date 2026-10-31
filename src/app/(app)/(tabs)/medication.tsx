@@ -2,8 +2,7 @@
 import { AppText } from "@/components/AppText";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { CardDetail, CardMenuButton, CardTag, ItemCard } from "@/components/ItemCard";
+import { CardDetail, CardTag, ItemCard } from "@/components/ItemCard";
 import { MemberSelector } from "@/components/MemberSelector";
 import { Screen } from "@/components/Screen";
 import { useToast } from "@/components/Toast";
@@ -17,25 +16,29 @@ import {
   getMedicationsForFamily,
   getMedicationsForMember,
   recordDose,
-  stopMedication,
 } from "@/services/medicationService";
-import { deleteRemindersForEntity } from "@/services/reminderService";
+//import { deleteRemindersForEntity } from "@/services/reminderService";
 import type { FamilyMember } from "@/types/FamilyMember";
 import type { Medication, MedicationDoseLog } from "@/types/Medication";
 import { firstName } from "@/utils/family";
-import { describeMedicationLine, dosesScheduledToday } from "@/utils/medication";
+import { describeMedicationLine, dosesScheduledToday, medicationTitle, MISSED_GRACE_MS } from "@/utils/medication";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+
+/** A dose counts as "due now" from this long before its scheduled time until it becomes missed. */
+const DUE_WINDOW_MS = 60 * 60 * 1000;
+
+type ListStatus = "due" | "missed" | "upcoming" | "taken";
 
 /**
  * A dose with no "taken" / "skipped" log becomes "missed" this long after its scheduled time.
  * Same value as the Home screen and the missed-dose Cloud Function (FR8).
  */
-const MISSED_GRACE_MS = 30 * 60 * 1000;
+//const MISSED_GRACE_MS = 30 * 60 * 1000;
 
-type ListStatus = "missed" | "upcoming" | "taken";
+//type ListStatus = "missed" | "upcoming" | "taken";
 
 interface DoseItem {
   key: string;
@@ -49,35 +52,16 @@ interface MedicationData {
   members: FamilyMember[];
   hasMedications: boolean;
   missed: DoseItem[];
+  due: DoseItem[];
   upcoming: DoseItem[];
   taken: DoseItem[];
 }
 
-const EMPTY: MedicationData = { members: [], hasMedications: false, missed: [], upcoming: [], taken: [] };
+const EMPTY: MedicationData = { members: [], hasMedications: false, due: [], missed: [], upcoming: [], taken: [] };
 
 function formatTime(date: Date): string {
   return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
-
-/** Dose times for today, honouring the medication's weekdays, start date and end date. */
-/* function dosesScheduledToday(med: Medication, now: Date): Date[] {
-  const dayStart = new Date(now);
-  dayStart.setHours(0, 0, 0, 0);
-  if (med.endDate && med.endDate.toDate().getTime() < dayStart.getTime()) return [];
-
-  const days = med.schedule.daysOfWeek;
-  if (days && days.length > 0 && !days.includes(now.getDay())) return [];
-
-  const startsAt = med.startDate.toDate().getTime();
-  return med.schedule.times
-    .map((time) => {
-      const [hours, minutes] = time.split(":").map(Number);
-      const date = new Date(now);
-      date.setHours(hours, minutes, 0, 0);
-      return date;
-    })
-    .filter((date) => date.getTime() >= startsAt);
-} */
 
 async function loadMedication(ctx: FamilyContext | null): Promise<MedicationData> {
   if (!ctx) return EMPTY;
@@ -106,6 +90,7 @@ async function loadMedication(ctx: FamilyContext | null): Promise<MedicationData
 
   const now = new Date();
   const missed: DoseItem[] = [];
+  const due: DoseItem[] = [];
   const upcoming: DoseItem[] = [];
   const taken: DoseItem[] = [];
 
@@ -119,6 +104,8 @@ async function loadMedication(ctx: FamilyContext | null): Promise<MedicationData
         taken.push({ key, medication, time, status: "taken", takenAt: log.takenAt?.toDate() });
       } else if (log?.status === "missed" || now.getTime() - time.getTime() > MISSED_GRACE_MS) {
         missed.push({ key, medication, time, status: "missed" });
+      } else if (time.getTime() - now.getTime() <= DUE_WINDOW_MS) {
+        due.push({ key, medication, time, status: "due" });
       } else {
         upcoming.push({ key, medication, time, status: "upcoming" });
       }
@@ -126,6 +113,7 @@ async function loadMedication(ctx: FamilyContext | null): Promise<MedicationData
   });
 
   const earliestFirst = (a: DoseItem, b: DoseItem) => a.time.getTime() - b.time.getTime();
+  due.sort(earliestFirst);
   missed.sort(earliestFirst);
   upcoming.sort(earliestFirst);
   taken.sort((a, b) => b.time.getTime() - a.time.getTime());
@@ -137,24 +125,24 @@ async function loadMedication(ctx: FamilyContext | null): Promise<MedicationData
     return a.name.localeCompare(b.name);
   });
 
-  return { members: sortedMembers, hasMedications: medications.length > 0, missed, upcoming, taken };
+  return { members: sortedMembers, hasMedications: medications.length > 0, due, missed, upcoming, taken };
 }
 
-interface DoseCardProps {
+/* interface DoseCardProps {
   item: DoseItem;
-  /** Shown for caregivers only; dependents only ever see their own doses. */
-  member?: FamilyMember;
-  memberLabel?: string;
-  /** Everyone who can see a dose may edit or stop it (dependents only see their own). */
-  canManage: boolean;
+  ///** Shown for caregivers only; dependents only ever see their own doses. */
+  //member?: FamilyMember;
+  //memberLabel?: string;
+  ///** Everyone who can see a dose may edit or stop it (dependents only see their own). */
+  /* canManage: boolean;
   busy: boolean;
   onOpen: () => void;
   onMarkTaken: () => void;
-  onMenu: () => void;
-}
+  onMenu: () => void; */
+//} */
 
 /** One dose. Decides the status, tags and buttons; ItemCard draws the layout. */
-function DoseCard({ item, member, memberLabel, canManage, busy, onOpen, onMarkTaken, onMenu }: DoseCardProps) {
+/* function DoseCard({ item, member, memberLabel, canManage, busy, onOpen, onMarkTaken, onMenu }: DoseCardProps) {
   const { medication, time, status, takenAt } = item;
   const missed = status === "missed";
   const title = `${medication.name} ${medication.dosage}`;
@@ -208,7 +196,7 @@ function DoseCard({ item, member, memberLabel, canManage, busy, onOpen, onMarkTa
       }
     />
   );
-}
+} */
 
 export default function MedicationScreen() {
   const router = useRouter();
@@ -217,8 +205,8 @@ export default function MedicationScreen() {
   const { familyContext } = useAuth();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [stopTarget, setStopTarget] = useState<Medication | null>(null);
-  const [stopping, setStopping] = useState(false);
+  //const [stopTarget, setStopTarget] = useState<Medication | null>(null);
+  //const [stopping, setStopping] = useState(false);
 
   const familyId = familyContext?.family.familyId;
   const ownId = familyContext?.ownMember?.memberId;
@@ -234,6 +222,7 @@ export default function MedicationScreen() {
   const visible = (items: DoseItem[]) =>
     selectedId ? items.filter((i) => i.medication.memberId === selectedId) : items;
   const missed = visible(med.missed);
+  const due = visible(med.due);
   const upcoming = visible(med.upcoming);
   const taken = visible(med.taken);
   const selectedMember = med.members.find((m) => m.memberId === selectedId);
@@ -243,8 +232,8 @@ export default function MedicationScreen() {
     router.push({ pathname: "/medication-form", params: selectedId ? { memberId: selectedId } : {} });
   const openDetail = (item: DoseItem) =>
     router.push({ pathname: "/medication/[medicationId]", params: { medicationId: item.medication.medicationId } });
-  const openEdit = (medication: Medication) =>
-    router.push({ pathname: "/medication-form", params: { medicationId: medication.medicationId } });
+  /* const openEdit = (medication: Medication) =>
+    router.push({ pathname: "/medication-form", params: { medicationId: medication.medicationId } }); */
 
   async function handleMarkTaken(item: DoseItem) {
     setBusyKey(item.key);
@@ -259,15 +248,15 @@ export default function MedicationScreen() {
     }
   }
 
-  function openMenu(medication: Medication) {
+  /* function openMenu(medication: Medication) {
     Alert.alert(`${medication.name} ${medication.dosage}`, undefined, [
       { text: "Edit", onPress: () => openEdit(medication) },
       { text: "Stop medication", style: "destructive", onPress: () => setStopTarget(medication) },
       { text: "Cancel", style: "cancel" },
     ]);
-  }
+  } */
 
-  async function handleStop() {
+  /* async function handleStop() {
     if (!stopTarget) return;
     setStopping(true);
     try {
@@ -285,9 +274,9 @@ export default function MedicationScreen() {
       setStopTarget(null);
       reload();
     }
-  }
+  } */
 
-  function renderSection(title: string, items: DoseItem[]) {
+  /* function renderSection(title: string, items: DoseItem[]) {
     if (items.length === 0) return null;
     return (
       <View style={styles.section}>
@@ -317,9 +306,81 @@ export default function MedicationScreen() {
         })}
       </View>
     );
+  } */
+
+  /** One dose. Decides the status, tags and buttons; ItemCard draws the layout. */
+  function renderDose(item: DoseItem) {
+    const { medication, time, status, takenAt } = item;
+    const member = med.members.find((m) => m.memberId === medication.memberId);
+    // Caregivers see whose dose it is; dependents only ever see their own.
+    const memberLabel = isCaregiver
+      ? medication.memberId === ownId
+        ? "You"
+        : firstName(member?.name ?? "Family member")
+      : undefined;
+    const missed = status === "missed";
+    const title = medicationTitle(medication);
+    const when = `Today, ${formatTime(time)}`;
+    const statusLabel = missed ? "Missed" : status === "taken" ? "Taken" : status === "due" ? "Due now" : "Later today";
+    const detailLine = describeMedicationLine(medication);
+    const spoken = [memberLabel, statusLabel, when, title, detailLine].filter(Boolean).join(", ");
+
+    const right = missed ? (
+      <CardTag icon="close-circle" label="Missed" tone="error" />
+    ) : status === "taken" ? (
+      <CardTag icon="checkmark-circle" label="Taken" tone="success" />
+    ) : undefined;
+
+    const meta =
+      detailLine || (status === "taken" && takenAt) ? (
+        <>
+          {detailLine ? <CardDetail icon="medical-outline" text={detailLine} /> : null}
+          {status === "taken" && takenAt ? <CardDetail text={`Taken at ${formatTime(takenAt)}`} /> : null}
+        </>
+      ) : undefined;
+
+    return (
+      <ItemCard
+        key={item.key}
+        member={member}
+        memberLabel={memberLabel}
+        tone={missed ? "alert" : "default"}
+        right={right}
+        chip={formatTime(time).split(/\s+/)}
+        title={title}
+        meta={meta}
+        spoken={spoken}
+        accessibilityHint="Opens medication details"
+        onOpen={() => openDetail(item)}
+        footer={
+          status !== "taken" ? (
+            <Button
+              label="Mark as Taken"
+              shape="rounded"
+              tone={missed ? "danger" : "default"}
+              onPress={() => handleMarkTaken(item)}
+              loading={busyKey === item.key}
+              accessibilityHint={`Records ${title}, ${medication.dosage} as taken`}
+            />
+          ) : undefined
+        }
+      />
+    );
   }
 
-  const nothingToShow = missed.length + upcoming.length + taken.length === 0;
+  function renderSection(title: string, items: DoseItem[]) {
+    if (items.length === 0) return null;
+    return (
+      <View style={styles.section}>
+        <AppText variant="label" header>
+          {title}
+        </AppText>
+        {items.map(renderDose)}
+      </View>
+    );
+  }
+
+  const nothingToShow = due.length + missed.length + upcoming.length + taken.length === 0;
 
   return (
     <View style={styles.root}>
@@ -348,9 +409,10 @@ export default function MedicationScreen() {
           </>
         ) : (
           <>
-            {renderSection("Missed", missed)}
-            {renderSection("Upcoming", upcoming)}
-            {renderSection("Taken", taken)}
+            {renderSection("Due now", due)}
+            {renderSection("Missed today", missed)}
+            {renderSection("Later today", upcoming)}
+            {renderSection("Taken today", taken)}
 
             {nothingToShow && (
               <AppText color="textSecondary">
@@ -378,7 +440,7 @@ export default function MedicationScreen() {
         <Ionicons name="add" size={iconSize.lg} color={colors.primary} />
       </Pressable>
 
-      <ConfirmDialog
+      {/* <ConfirmDialog
         visible={!!stopTarget}
         title="Stop this medication?"
         message={
@@ -391,10 +453,33 @@ export default function MedicationScreen() {
         loading={stopping}
         onConfirm={handleStop}
         onCancel={() => setStopTarget(null)}
-      />
+      /> */}
     </View>
   );
 }
+
+/* const styles = StyleSheet.create({
+  root: { flex: 1 },
+  section: { gap: spacing.sm },
+  fabSpace: { height: layout.fabSize + spacing.lg },
+  fab: {
+    position: "absolute",
+    right: layout.screenPadding,
+    bottom: spacing.md,
+    width: layout.fabSize,
+    height: layout.fabSize,
+    borderRadius: radius.md,
+    borderWidth: borderWidth.medium,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 4,
+    shadowColor: "#000",
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+  },
+});
+ */
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
