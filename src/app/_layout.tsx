@@ -10,6 +10,10 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { View } from "react-native";
 
+/* export const unstable_settings = {
+  anchor: "(auth)",
+}; */
+
 export default function RootLayout() {
   // AuthProvider sits outside ThemeProvider: the theme reads the user's accessibility preferences.
   // ToastProvider sits inside ThemeProvider (it uses the theme) and outside the navigator
@@ -56,6 +60,15 @@ function RootNavigator() {
   const signedOut = status === "signedOut";
   const signedIn = status === "signedIn";
 
+  /* const pathName = usePathname();
+  console.log("[RootNavigator]", {
+    pathName,
+    status,
+    needsSetup,
+    signedOut,
+    signedIn,
+  }); */
+
   // Route guards: logged out -> (auth), no family/own profile -> (setup), else -> (app).
   return (
     <>
@@ -64,10 +77,10 @@ function RootNavigator() {
         <Stack.Protected guard={signedOut}>
           <Stack.Screen name="(auth)" />
         </Stack.Protected>
-        <Stack.Protected guard={signedIn && needsSetup}>
+        <Stack.Protected guard={signedIn && needsSetup} redirectTo={"/login"}>
           <Stack.Screen name="(setup)" />
         </Stack.Protected>
-        <Stack.Protected guard={signedIn && !needsSetup}>
+        <Stack.Protected guard={signedIn && !needsSetup} redirectTo={"/(setup)/setup"}>
           <Stack.Screen name="(app)" />
         </Stack.Protected>
       </Stack>

@@ -82,7 +82,7 @@ export default function TabsLayout() {
             tabBarLabel: t.label ?? t.title,
             tabBarAccessibilityLabel: t.title,
             tabBarIcon: ({ focused, color }) => (
-              <Ionicons name={focused ? t.iconActive : t.icon} size={iconSize.md} color={color} />
+              <Ionicons name={focused ? t.iconActive : t.icon} size={iconSize.md} color={color == null ? undefined : String(color)} />
             ),
           }}
         />

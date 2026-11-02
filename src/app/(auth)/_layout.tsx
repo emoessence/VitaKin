@@ -3,7 +3,7 @@ import { useStackOptions } from "@/hooks/useStackOptions";
 import { Stack } from "expo-router";
 
 // Without this, Expo Router opens whichever file in the group it lists first (here, Terms of Service).
-export const unstable_settings = { initialRouteName: "login" };
+export const unstable_settings = { anchor: "login" };
 
 export default function AuthLayout() {
   const options = useStackOptions();
