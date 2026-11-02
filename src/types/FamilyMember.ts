@@ -1,9 +1,12 @@
 //FamilyMember.ts
 import { Timestamp } from "firebase/firestore";
 
-export type AccountType = "caregiver" | "dependent";
 export type LinkStatus = "linked" | "pending" | "none";
 
+/**
+ * No role is stored here. An unlinked profile (no linkedUserId) is always a managed dependent.
+ * For a linked profile, the role is FamilyAccess.accessRole for that linkedUserId.
+ */
 export interface FamilyMember {
   memberId: string;
   familyId: string;
@@ -11,7 +14,6 @@ export interface FamilyMember {
   dateOfBirth: Timestamp;
   relationship: string;
   photoUrl?: string;
-  accountType: AccountType;
   linkedUserId?: string; // optional - dependent may have no login
   linkStatus: LinkStatus;
 }

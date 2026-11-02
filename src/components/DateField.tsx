@@ -23,7 +23,7 @@ interface Props {
   error?: string;
 }
 
-const DEFAULT_PICKER_DATE = new Date(1980, 0, 1);
+const DEFAULT_PICKER_DATE = new Date(1990, 0, 1);
 const MIN_DATE = new Date(1900, 0, 1);
 
 export function DateField({

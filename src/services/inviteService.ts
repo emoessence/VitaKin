@@ -16,7 +16,22 @@ export interface CreateInviteInput {
 
 export interface InviteResult {
   code: string;
+  /** Needed to cancel the code later. Not secret-bearing: it is a hash. */
+  inviteId: string;
+  role: AccessRole;
   /** Epoch milliseconds. */
+  expiresAt: number;
+}
+
+export interface InvitePreview {
+  role: AccessRole;
+  familyName: string;
+  /** Set when the code is tied to an existing profile. */
+  memberName?: string;
+  /** True when no profile is attached: the joiner brings their own. */
+  newProfile: boolean;
+  /** True when the signed-in user is alone in a family of their own, which will be merged or removed. */
+  moving: boolean;
   expiresAt: number;
 }
 
@@ -25,17 +40,55 @@ export interface AcceptInviteResult {
   role: AccessRole;
 }
 
-const createInviteFn = httpsCallable<CreateInviteInput, InviteResult>(functions, "createInvite");
-const acceptInviteFn = httpsCallable<{ code: string }, AcceptInviteResult>(functions, "acceptInvite");
+/** Only needed when the code has no profile and the user has none yet. dateOfBirth is epoch ms. */
+export interface JoinProfile {
+  name: string;
+  dateOfBirth: number;
+}
 
-/** Caregiver: make a single-use code (7 days). Dependent invites also mark the profile "pending". */
+const createInviteFn = httpsCallable<CreateInviteInput, InviteResult>(functions, "createInvite");
+const validateInviteFn = httpsCallable<{ code: string }, InvitePreview>(functions, "validateInvite");
+//const acceptInviteFn = httpsCallable<{ code: string }, AcceptInviteResult>(functions, "acceptInvite");
+const acceptInviteFn = httpsCallable<{ code: string; profile?: JoinProfile }, AcceptInviteResult>(
+  functions,
+  "acceptInvite"
+);
+const revokeInviteFn = httpsCallable<{ familyId: string; inviteId?: string; memberId?: string }, { revoked: number }>(
+  functions,
+  "revokeInvite"
+);
+const revokeAccessFn = httpsCallable<{ familyId: string; userId: string }, { ok: boolean }>(
+  functions,
+  "revokeMemberAccess"
+);
+
+/** Caregiver codes: family owner only. Dependent codes: full-access caregivers. Valid 24 hours. */
 export async function createInvite(input: CreateInviteInput): Promise<InviteResult> {
   return (await createInviteFn(input)).data;
 }
 
-/** New user: redeem a code. Afterwards call refreshFamily() so the route guard re-evaluates. */
-export async function acceptInvite(code: string): Promise<AcceptInviteResult> {
+/** Look at a code without using it (confirmation screen). */
+export async function validateInvite(code: string): Promise<InvitePreview> {
+  return (await validateInviteFn({ code })).data;
+}
+
+/** Redeem a code. Afterwards call refreshFamily() so the route guard re-evaluates. */
+/* export async function acceptInvite(code: string): Promise<AcceptInviteResult> {
   return (await acceptInviteFn({ code })).data;
+} */
+
+/** Redeem a code. Afterwards call refreshFamily() so the route guard re-evaluates. */
+export async function acceptInvite(code: string, profile?: JoinProfile): Promise<AcceptInviteResult> {
+  return (await acceptInviteFn({ code, profile })).data;
+}
+
+export async function revokeInvite(params: { familyId: string; inviteId?: string; memberId?: string }): Promise<void> {
+  await revokeInviteFn(params);
+}
+
+/** Owner only: removes someone's access and unlinks their profile (records are kept). */
+export async function revokeMemberAccess(familyId: string, userId: string): Promise<void> {
+  await revokeAccessFn({ familyId, userId });
 }
 
 export function normaliseInviteCode(raw: string): string {

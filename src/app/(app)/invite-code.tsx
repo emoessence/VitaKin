@@ -3,24 +3,36 @@ import { AppText } from "@/components/AppText";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Screen } from "@/components/Screen";
+import { useToast } from "@/components/Toast";
 import { spacing } from "@/constants";
-import { formatInviteCode } from "@/services/inviteService";
-import { formatDate } from "@/utils/date";
+import { useAuth } from "@/context/AuthContext";
+import { formatInviteCode, getInviteErrorMessage, revokeInvite } from "@/services/inviteService";
+import { formatDate, formatTimeOfDay } from "@/utils/date";
+import * as Clipboard from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
 import { Share, StyleSheet } from "react-native";
 
-/** Shows a freshly created invite code. Params: code, expiresAt (ms), name (dependent invites only). */
+/** Shows a freshly created code. Params: code, expiresAt (ms), role, inviteId, name (dependent invites only). */
 export default function InviteCodeScreen() {
   const router = useRouter();
-  const { code, expiresAt, name } = useLocalSearchParams<{
+  const toast = useToast();
+  const { familyContext } = useAuth();
+  const { code, expiresAt, name, role, inviteId } = useLocalSearchParams<{
     code: string;
     expiresAt: string;
     name?: string;
+    role?: string;
+    inviteId?: string;
   }>();
+  const [revoking, setRevoking] = useState(false);
 
   const display = formatInviteCode(code ?? "");
   const spoken = display.replace("-", "").split("").join(" ");
-  const expires = formatDate(new Date(Number(expiresAt)));
+  const expiresDate = new Date(Number(expiresAt));
+  const expires = `${formatDate(expiresDate)}, ${formatTimeOfDay(expiresDate)}`;
+  const roleLabel = role === "dependent" ? "Dependent" : "Caregiver";
+  const familyId = familyContext?.family.familyId;
 
   async function handleShare() {
     try {
@@ -29,6 +41,28 @@ export default function InviteCodeScreen() {
       });
     } catch {
       // The person closed the share sheet; nothing to do.
+    }
+  }
+
+  async function handleCopy() {
+    try {
+      await Clipboard.setStringAsync(display);
+      toast.show("Code copied.");
+    } catch {
+      toast.show("We could not copy the code. Press and hold it to select it.", "error");
+    }
+  }
+
+  async function handleRevoke() {
+    if (!familyId || !inviteId) return;
+    setRevoking(true);
+    try {
+      await revokeInvite({ familyId, inviteId });
+      toast.show("Code cancelled.");
+      router.back();
+    } catch (e) {
+      toast.show(getInviteErrorMessage(e), "error");
+      setRevoking(false);
     }
   }
 
@@ -43,12 +77,8 @@ export default function InviteCodeScreen() {
       </AppText>
 
       <Card style={styles.codeCard}>
-        <AppText
-          variant="display"
-          selectable
-          accessibilityLabel={`Invite code: ${spoken}`}
-          style={styles.code}
-        >
+        <AppText variant="label">{`Role: ${roleLabel}`}</AppText>
+        <AppText variant="display" selectable accessibilityLabel={`Invite code: ${spoken}`} style={styles.code}>
           {display}
         </AppText>
         <AppText variant="caption" color="textSecondary">
@@ -56,8 +86,12 @@ export default function InviteCodeScreen() {
         </AppText>
       </Card>
 
+      <Button label="Copy code" variant="secondary" icon="copy-outline" onPress={handleCopy} />
       <Button label="Share code" icon="share-outline" onPress={handleShare} />
-      <Button label="Done" variant="secondary" onPress={() => router.back()} />
+      {inviteId ? (
+        <Button label="Cancel this code" variant="secondary" tone="danger" onPress={handleRevoke} loading={revoking} />
+      ) : null}
+      <Button label="Done" variant="text" onPress={() => router.back()} disabled={revoking} />
     </Screen>
   );
 }

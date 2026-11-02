@@ -1,10 +1,8 @@
 //src/app/(app)/member-form.tsx
 import { AppText } from "@/components/AppText";
-import { Avatar } from "@/components/Avatar";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
 import { DateField } from "@/components/DateField";
-import { OptionGroup } from "@/components/OptionGroup";
 import { Screen } from "@/components/Screen";
 import { Select } from "@/components/Select";
 import { TextField } from "@/components/TextField";
@@ -13,13 +11,12 @@ import { iconSize, spacing, touchTarget } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { addFamilyMember, getFamilyMember, updateFamilyMember } from "@/services/familyService";
-import { createInvite } from "@/services/inviteService";
 import { getServiceErrorMessage, RELATIONSHIP_OPTIONS } from "@/utils/family";
 import { validateDateOfBirth, validateName } from "@/utils/validation";
 import { Ionicons } from "@expo/vector-icons";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet } from "react-native";
 
 function HeaderClose({ onPress }: { onPress: () => void }) {
   const { colors } = useTheme();
@@ -37,9 +34,10 @@ function HeaderClose({ onPress }: { onPress: () => void }) {
 
 /**
  * One form for three cases:
- *  - add (no memberId): caregiver adds a managed profile
+ *  - add (no memberId): caregiver adds a managed profile (no login; the caregiver manages it)
  *  - edit another member (memberId): caregiver edits a managed profile
  *  - edit own profile (memberId === ownMember): name + date of birth only
+ * Giving someone their own login is done from their profile ("Invite to join").
  */
 export default function MemberFormScreen() {
   const router = useRouter();
@@ -58,7 +56,6 @@ export default function MemberFormScreen() {
   const [name, setName] = useState("");
   const [dob, setDob] = useState<Date | null>(null);
   const [relationship, setRelationship] = useState<string | null>(null);
-  const [accountType, setAccountType] = useState<"managed" | "linked">("managed");
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -119,40 +116,13 @@ export default function MemberFormScreen() {
         });
         if (isOwn) await refreshFamily(); // so the new name shows in Profile settings
         toast.show("Changes saved.");
-      }else{
-        const created = await addFamilyMember({
+      } else {
+        await addFamilyMember({
           familyId,
           name,
           dateOfBirth: dob,
           relationship: relationship ?? "",
-          accountType: "dependent",
         });
-        if (accountType === "linked") {
-          // The profile exists now; the invite is a second step that can fail on its own.
-          try {
-            const invite = await createInvite({
-              familyId,
-              role: "dependent",
-              memberId: created.memberId,
-            });
-            toast.show(`${name.trim()} was added to your family.`);
-            router.replace({
-              pathname: "/invite-code",
-              params: {
-                code: invite.code,
-                expiresAt: String(invite.expiresAt),
-                name: name.trim(),
-              },
-            });
-          } catch {
-            toast.show(
-              `${name.trim()} was added, but the invite could not be created. Open their profile to try again.`,
-              "error"
-            );
-            router.back();
-          }
-          return;
-        }
         toast.show(`${name.trim()} was added to your family.`);
       }
       router.back();
@@ -180,12 +150,9 @@ export default function MemberFormScreen() {
         <>
           {formError && <Banner tone="error" message={formError} />}
 
-          <View style={styles.photo}>
+          {/* <View style={styles.photo}>
             <Avatar name={name || "?"} size={80} />
-            <AppText variant="caption" color="textSecondary">
-              Profile photos are coming soon.
-            </AppText>
-          </View>
+          </View> */}
 
           <TextField
             label="Name"
@@ -210,25 +177,11 @@ export default function MemberFormScreen() {
 
           <DateField label="Date of birth" value={dob} onChange={setDob} error={errors.dob} />
 
-          {!isOwn && (
-            <OptionGroup
-              label="Account type"
-              value="managed"
-              onChange={setAccountType}
-              options={[
-                {
-                  value: "managed",
-                  label: "Managed profile",
-                  description: "No account. You manage everything for them.",
-                },
-                {
-                  value: "linked",
-                  label: "Linked account",
-                  description: "They log in and manage their own data too. You get a code to share.",
-                  disabled: editing,
-                },
-              ]}
-            />
+          {!editing && (
+            <AppText variant="caption" color="textSecondary">
+              This creates a profile you manage for them. To give them their own login later, open their profile
+              and tap Invite to join.
+            </AppText>
           )}
 
           <Button

@@ -149,8 +149,16 @@ service cloud.firestore {
 
       allow create: if isCaregiver(request.resource.data.familyId)
                     && request.resource.data.memberId == memberId
-                    && request.resource.data.get('linkedUserId', null) == null
-                    && request.resource.data.linkStatus == 'none';
+                    && (
+                      // Managed profile added by a caregiver (FR2)
+                      (request.resource.data.get('linkedUserId', null) == null
+                        && request.resource.data.linkStatus == 'none')
+                      ||
+                      // The group creator's own profile, written during setup
+                      (isGroupCreator(request.resource.data.familyId)
+                        && request.resource.data.linkedUserId == request.auth.uid
+                        && request.resource.data.linkStatus == 'linked')
+                    );
 
       allow update: if isFamilyMember(resource.data.familyId)
                     && (isCaregiver(resource.data.familyId)

@@ -4,48 +4,43 @@ import { Avatar } from "@/components/Avatar";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ListRow } from "@/components/ListRow";
 import { Screen } from "@/components/Screen";
 import { useToast } from "@/components/Toast";
 import { useAuth } from "@/context/AuthContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
-import { getFamilyAccessList, getFamilyMembers, isFamilyCreator } from "@/services/familyService";
-import { createInvite, getInviteErrorMessage } from "@/services/inviteService";
-import type { FamilyAccess } from "@/types/FamilyAccess";
+import { getFamilyAccessList, getFamilyMembers, setFamilyAccessRole } from "@/services/familyService";
+import { getInviteErrorMessage, revokeMemberAccess } from "@/services/inviteService";
+import type { AccessRole, FamilyAccess } from "@/types/FamilyAccess";
 import type { FamilyMember } from "@/types/FamilyMember";
-import { accessSubtitle, findOwner, groupTitle } from "@/utils/family";
+import { accessSubtitle, findOwner, getServiceErrorMessage, groupTitle } from "@/utils/family";
+import { getFamilyPermissions } from "@/utils/familyPermissions";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator } from "react-native";
+import { ActivityIndicator, Alert } from "react-native";
+
+type Target = { access: FamilyAccess; name: string };
 
 /**
- * Read-only list of who can sign in to this family.
- * Caregivers see "Family access"; dependents see "Data access" (Figma).
- * Invite / change role / remove are later work (need a Cloud Function to look users up by email).
+ * Who can sign in to this family. Caregivers see "Family access"; dependents see "Data access".
+ * The family owner can invite caregivers, change a caregiver's level, and remove anyone's access.
  */
 export default function FamilyAccessScreen() {
   const router = useRouter();
   const toast = useToast();
   const { familyContext } = useAuth();
-  const [inviting, setInviting] = useState(false);
   const family = familyContext?.family;
   const access = familyContext?.access;
   const isCaregiver = access?.accessRole === "caregiver";
-  const creator = !!family && !!access && isFamilyCreator(family, access.userId);
+  const perms = getFamilyPermissions(family, access);
 
-  async function handleInvite() {
-    if (!family) return;
-    setInviting(true);
-    try {
-      const { code, expiresAt } = await createInvite({ familyId: family.familyId, role: "caregiver" });
-      router.push({ pathname: "/invite-code", params: { code, expiresAt: String(expiresAt) } });
-    } catch (e) {
-      toast.show(getInviteErrorMessage(e), "error");
-    } finally {
-      setInviting(false);
-    }
-  }
-  
+  const [levelTarget, setLevelTarget] = useState<Target | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<Target | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [roleTarget, setRoleTarget] = useState<Target | null>(null);
+  const [changingRole, setChangingRole] = useState(false);
+
   const { data, loading, error, reload } = useFocusLoad(async () => {
     if (!family || !access) return null;
     let accessList: FamilyAccess[] = [access];
@@ -70,8 +65,7 @@ export default function FamilyAccessScreen() {
 
   const members = data?.members ?? [];
   const owner = family ? findOwner(members, family) : undefined;
-  const nameOf = (userId: string) =>
-    members.find((m) => m.linkedUserId === userId)?.name ?? "Family member";
+  const nameOf = (userId: string) => members.find((m) => m.linkedUserId === userId)?.name ?? "Family member";
 
   const entries = [...(data?.accessList ?? [])]
     .map((a) => ({
@@ -87,11 +81,52 @@ export default function FamilyAccessScreen() {
 
   const ownerName = owner?.name.trim().split(/\s+/)[0];
 
+  async function handleChangeRole() {
+    if (!family || !roleTarget) return;
+    const next: AccessRole = roleTarget.access.accessRole === "caregiver" ? "dependent" : "caregiver";
+    setChangingRole(true);
+    try {
+      await setFamilyAccessRole(family.familyId, roleTarget.access.userId, next);
+      toast.show(`${roleTarget.name} is now a ${next}.`);
+      reload();
+    } catch (e) {
+      toast.show(getServiceErrorMessage(e, "We could not change the role. Please try again."), "error");
+    } finally {
+      setChangingRole(false);
+      setRoleTarget(null);
+    }
+  }
+
+  async function handleRemove() {
+    if (!family || !removeTarget) return;
+    setRemoving(true);
+    try {
+      await revokeMemberAccess(family.familyId, removeTarget.access.userId);
+      toast.show(`${removeTarget.name}'s access was removed.`);
+      reload();
+    } catch (e) {
+      toast.show(getInviteErrorMessage(e), "error");
+    } finally {
+      setRemoving(false);
+      setRemoveTarget(null);
+    }
+  }
+
+  /* function openActions(target: Target) {
+    setRemoveTarget(target);
+  } */
+  function openActions(target: Target) {
+    const toCaregiver = target.access.accessRole === "dependent";
+    Alert.alert(target.name, undefined, [
+      { text: toCaregiver ? "Make caregiver" : "Make dependent", onPress: () => setRoleTarget(target) },
+      { text: "Remove access", style: "destructive", onPress: () => setRemoveTarget(target) },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  }
+
   return (
     <Screen edges={["bottom", "left", "right"]}>
-      <Stack.Screen
-        options={{ headerShown: true, title: isCaregiver ? "Family access" : "Data access" }}
-      />
+      <Stack.Screen options={{ headerShown: true, title: isCaregiver ? "Family access" : "Data access" }} />
 
       {loading ? (
         <ActivityIndicator accessibilityLabel="Loading access list" />
@@ -106,14 +141,17 @@ export default function FamilyAccessScreen() {
             {groupTitle(owner)}
           </AppText>
           {entries.map(({ a, isOwner, isYou }) => {
-            const name = `${nameOf(a.userId)}${isYou ? " (you)" : ""}`;
+            const name = nameOf(a.userId);
             const person = members.find((m) => m.linkedUserId === a.userId);
+            const editable = perms.canManageFamilyAccess && !isOwner;
             return (
               <Card key={a.accessId} padded={false}>
                 <ListRow
-                  label={name}
+                  label={`${name}${isYou ? " (you)" : ""}`}
                   subtitle={accessSubtitle(a.accessRole, isOwner)}
-                  leading={<Avatar name={nameOf(a.userId)} id={person?.memberId} />}
+                  leading={<Avatar name={name} id={person?.memberId} />}
+                  onPress={editable ? () => openActions({ access: a, name }) : undefined}
+                  accessibilityHint={editable ? "Change this person's role or remove their access" : undefined}
                 />
               </Card>
             );
@@ -125,27 +163,44 @@ export default function FamilyAccessScreen() {
             </AppText>
           )}
 
-          {creator ? (
-            <>
-              <Button
-                label="Invite caregiver access"
-                variant="secondary"
-                icon="add"
-                disabled
-                onPress={handleInvite}
-                accessibilityHint="Creates a code to share with a new caregiver"
-              />
-              <AppText variant="caption" color="textSecondary">
-                {`To change access, contact ${ownerName ? `${ownerName} (the family group owner)` : "the family group owner"}.`}
-              </AppText>
-            </>
-          ) : (
-            <AppText variant="caption" color="textSecondary">
-              {`To change access, contact ${ownerName ? `${ownerName} (the family group owner)` : "the family group owner"}.`}
-            </AppText>
-          )}
+          <AppText variant="caption" color="textSecondary">
+            {perms.canManageFamilyAccess
+              ? "Tap a person to change their role or remove their access. To invite a dependent, open their profile under Manage family members."
+              : `To change access, contact ${ownerName ? `${ownerName} (the family group owner)` : "the family group owner"}.`}
+          </AppText>
         </>
       )}
+      
+      <ConfirmDialog
+        visible={!!removeTarget}
+        title="Remove access?"
+        message={
+          removeTarget
+            ? `${removeTarget.name} will no longer be able to sign in to this family. Their profile and health records stay as a managed profile.`
+            : ""
+        }
+        confirmLabel="Remove access"
+        destructive
+        loading={removing}
+        onConfirm={handleRemove}
+        onCancel={() => setRemoveTarget(null)}
+      />
+
+      <ConfirmDialog
+        visible={!!roleTarget}
+        title={roleTarget?.access.accessRole === "dependent" ? "Make caregiver?" : "Make dependent?"}
+        message={
+          !roleTarget
+            ? ""
+            : roleTarget.access.accessRole === "dependent"
+              ? `${roleTarget.name} will be able to view and manage health information for the whole family.`
+              : `${roleTarget.name} will only see and manage their own health information, and will stop receiving family alerts such as missed medications.`
+        }
+        confirmLabel={roleTarget?.access.accessRole === "dependent" ? "Make caregiver" : "Make dependent"}
+        loading={changingRole}
+        onConfirm={handleChangeRole}
+        onCancel={() => setRoleTarget(null)}
+      />
     </Screen>
   );
 }

@@ -12,6 +12,8 @@ interface Props {
   description?: string;
   /** center = small centred title (Login / Sign Up). left = large heading (all other screens). */
   titleAlign?: "left" | "center";
+  /** Always reserves the back-button row, so the title sits at the same height with or without a back button. */
+  fixedTop?: boolean;
   /** Shows the back chevron when provided. */
   onBack?: () => void;
   /** Pinned below the scroll area, e.g. step progress. */
@@ -21,7 +23,7 @@ interface Props {
   children: ReactNode;
 }
 
-export function Screen({ title, description, titleAlign = "left", onBack, footer, edges, children }: Props) {
+export function Screen({ title, description, titleAlign = "left", fixedTop, onBack, footer, edges, children }: Props) {
   const { colors } = useTheme();
   const centered = titleAlign === "center";
 
@@ -33,7 +35,7 @@ export function Screen({ title, description, titleAlign = "left", onBack, footer
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
-          {onBack && (
+          {onBack ? (
             <Pressable
               onPress={onBack}
               accessibilityRole="button"
@@ -42,7 +44,10 @@ export function Screen({ title, description, titleAlign = "left", onBack, footer
             >
               <Ionicons name="chevron-back" size={iconSize.lg} color={colors.textPrimary} />
             </Pressable>
-          )}
+          ) : fixedTop ? (
+            <View style={styles.back} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+          ) : null}
+          
           {title && (
             <AppText variant={centered ? "h3" : "h2"} header style={centered ? styles.centerTitle : undefined}>
               {title}
@@ -50,6 +55,7 @@ export function Screen({ title, description, titleAlign = "left", onBack, footer
           )}
           {description && <AppText color="textSecondary">{description}</AppText>}
           <View style={[styles.body, centered && styles.bodyCentered]}>{children}</View>
+          
         </ScrollView>
         {footer && <View style={styles.footer}>{footer}</View>}
       </KeyboardAvoidingView>
@@ -69,5 +75,6 @@ const styles = StyleSheet.create({
   centerTitle: { textAlign: "center", marginTop: spacing.md },
   body: { gap: spacing.md, marginTop: spacing.sm },
   bodyCentered: { marginTop: spacing.xxl },
+  middle: { flex: 1, justifyContent: "center", gap: spacing.sm },
   footer: { paddingHorizontal: layout.screenPadding, paddingBottom: spacing.md, paddingTop: spacing.sm },
 });

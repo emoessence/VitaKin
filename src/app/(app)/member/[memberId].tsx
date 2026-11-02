@@ -4,6 +4,7 @@ import { Avatar } from "@/components/Avatar";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { InviteRoleDialog } from "@/components/InviteRoleDialog";
 import { ListRow } from "@/components/ListRow";
 import { Screen } from "@/components/Screen";
 import { useToast } from "@/components/Toast";
@@ -15,8 +16,10 @@ import {
   getFamilyMember,
   getFamilyMembers,
 } from "@/services/familyService";
-import { createInvite, getInviteErrorMessage } from "@/services/inviteService";
+import { createInvite, getInviteErrorMessage, revokeInvite } from "@/services/inviteService";
+import type { AccessRole } from "@/types/FamilyAccess";
 import { formatDate } from "@/utils/date";
+import { getFamilyPermissions } from "@/utils/familyPermissions";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
@@ -29,7 +32,9 @@ export default function MemberDetailScreen() {
   const family = familyContext?.family;
   const myUserId = familyContext?.access.userId;
   const isCaregiver = familyContext?.access.accessRole === "caregiver";
+  const perms = getFamilyPermissions(family, familyContext?.access);
   const [inviting, setInviting] = useState(false);
+  const [roleDialog, setRoleDialog] = useState(false);
 
   const { data, loading, error, reload } = useFocusLoad(async () => {
     if (!family || !isCaregiver) return null;
@@ -45,18 +50,16 @@ export default function MemberDetailScreen() {
   const linked = member?.linkStatus === "linked" && !!member.linkedUserId;
   const pending = member?.linkStatus === "pending";
 
-  async function handleInvite() {
+  /* async function handleInvite() {
     if (!family || !member) return;
     setInviting(true);
     try {
-      const { code, expiresAt } = await createInvite({
-        familyId: family.familyId,
-        role: "dependent",
-        memberId: member.memberId,
+      const { code, expiresAt, inviteId } = await createInvite({
+        familyId: family.familyId, role: "dependent", memberId: member.memberId,
       });
       router.push({
         pathname: "/invite-code",
-        params: { code, expiresAt: String(expiresAt), name: member.name },
+        params: { code, expiresAt: String(expiresAt), name: member.name, role: "dependent", inviteId },
       });
     } catch (e) {
       console.error("createInvite failed:", e);
@@ -64,8 +67,38 @@ export default function MemberDetailScreen() {
     } finally {
       setInviting(false);
     }
+  } */
+
+async function handleInvite(role: AccessRole) {
+  if (!family || !member) return;
+  setInviting(true);
+  try {
+    const { code, expiresAt, inviteId } = await createInvite({
+      familyId: family.familyId,
+      role,
+      memberId: member.memberId,
+    });
+    router.push({
+      pathname: "/invite-code",
+      params: { code, expiresAt: String(expiresAt), name: member.name, role, inviteId },
+    });
+  } catch (e) {
+    toast.show(getInviteErrorMessage(e), "error");
+  } finally {
+    setInviting(false);
   }
-  const comingSoon = () => toast.show("This is coming soon.", "info");
+}
+
+  async function handleCancelInvite() {
+    if (!family || !member) return;
+    try {
+      await revokeInvite({ familyId: family.familyId, memberId: member.memberId });
+      toast.show("Invite cancelled.");
+      reload();
+    } catch (e) {
+      toast.show(getInviteErrorMessage(e), "error");
+    }
+  }
 
   // Who can see this member's data: their own account (if linked), then caregivers, owner first.
   const accessRows = (() => {
@@ -156,12 +189,21 @@ export default function MemberDetailScreen() {
           )}
           {!linked && (
             <Button
-              label={pending ? "Create new invite code" : "Link their account"}
+              label={pending ? "Create new invite code" : "Invite to join"} 
               variant="secondary"
               icon="link-outline"
               loading={inviting}
-              onPress={handleInvite}
+              //onPress={handleInvite}
+              onPress={() => (perms.canInviteCaregivers ? setRoleDialog(true) : handleInvite("dependent"))}
               accessibilityHint="Creates a code this person uses to join and link their account"
+            />
+          )}
+          {pending && (
+            <Button 
+              label="Cancel pending invite" 
+              variant="secondary" 
+              tone="danger" 
+              onPress={handleCancelInvite} 
             />
           )}
           <Button
@@ -186,6 +228,17 @@ export default function MemberDetailScreen() {
           <AppText variant="caption" color="textSecondary">
             To change access, go to Manage family access.
           </AppText>
+
+          <InviteRoleDialog
+            visible={roleDialog}
+            title={`Invite ${member?.name ?? "this person"}`}
+            message="They will be linked to this profile. Their existing records stay with it."
+            onConfirm={(role) => {
+              setRoleDialog(false);
+              void handleInvite(role);
+            }}
+            onCancel={() => setRoleDialog(false)}
+          />
         </>
       )}
     </Screen>

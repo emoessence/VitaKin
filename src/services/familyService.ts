@@ -1,20 +1,20 @@
 //familyService.ts
 import {
-    collection,
-    deleteDoc,
-    doc,
-    getDoc,
-    getDocs,
-    limit,
-    query,
-    setDoc,
-    Timestamp,
-    updateDoc,
-    where,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
 } from "firebase/firestore";
 import { AccessRole, FamilyAccess } from "../types/FamilyAccess";
 import { FamilyGroup } from "../types/FamilyGroup";
-import { AccountType, FamilyMember } from "../types/FamilyMember";
+import { FamilyMember } from "../types/FamilyMember";
 import { getUserFamilyAccess } from "./authService";
 import { auth, db } from "./firebaseConfig";
 import { COLLECTIONS, stripUndefined } from "./serviceUtils";
@@ -37,7 +37,6 @@ export interface AddFamilyMemberInput {
   name: string;
   dateOfBirth: Date;
   relationship: string;
-  accountType?: AccountType; // defaults to "dependent"
   photoUrl?: string;
 }
 
@@ -111,8 +110,7 @@ export async function getFamilyContext(
 export async function ensureOwnMemberProfile(
   familyId: string,
   userId: string,
-  details: MemberDetails,
-  accountType: AccountType
+  details: MemberDetails
 ): Promise<FamilyMember> {
   const existing = await getOwnMemberProfile(familyId, userId);
   if (existing) return existing;
@@ -125,7 +123,6 @@ export async function ensureOwnMemberProfile(
     name: details.name.trim(),
     dateOfBirth: Timestamp.fromDate(details.dateOfBirth),
     relationship: details.relationship?.trim() || "Self",
-    accountType,
     linkedUserId: userId,
     linkStatus: "linked" as const,
   });
@@ -178,8 +175,7 @@ export async function createFamily(
   const ownMember = await ensureOwnMemberProfile(
     familyId,
     userId,
-    details,
-    "caregiver"
+    details
   );
   return { family, access, ownMember };
 }
@@ -229,7 +225,6 @@ export async function addFamilyMember(
     dateOfBirth: Timestamp.fromDate(input.dateOfBirth),
     relationship: input.relationship.trim(),
     photoUrl: input.photoUrl,
-    accountType: input.accountType ?? "dependent",
     linkStatus: "none" as const,
   });
   await setDoc(ref, member);
