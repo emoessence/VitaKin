@@ -10,6 +10,7 @@ import { borderWidth, iconSize, radius, spacing, touchTarget } from "@/constants
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { createFamily, ensureOwnMemberProfile } from "@/services/familyService";
+import { firstName } from "@/utils/family";
 import { validateDateOfBirth, validateName } from "@/utils/validation";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -82,8 +83,10 @@ export default function SetupScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const firstName = name.trim().split(" ")[0];
-  const title = step === 2 && firstName && !needsName ? `Welcome, ${firstName}!` : "Welcome!";
+  //const firstName = name.trim().split(" ")[0];
+  //const title = step === 2 && firstName && !needsName ? `Welcome, ${firstName}!` : "Welcome!";
+  const given = firstName(name);
+  const title = step === 2 && given && !needsName ? `Welcome, ${given}!` : "Welcome!";
 
   function handleContinue() {
     if (path === "create") setStep(2);

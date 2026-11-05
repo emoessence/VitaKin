@@ -36,6 +36,10 @@ export const DEFAULT_ACCESSIBILITY_PREFERENCE: AccessibilityPreference = {
   screenReaderOptimized: false,
 };
 
+export type NotificationPreferenceChanges = Partial<
+  Pick<User, "notificationPreference" | "familyMissedDoseAlerts">
+>;
+
 function normaliseEmail(email: string): string {
   return email.trim().toLowerCase();
 }
@@ -140,6 +144,16 @@ export async function updateAccessibilityPreference(
   await updateDoc(doc(db, COLLECTIONS.users, userId), updates);
 }
 
+/** FR16: update notification settings without overwriting the rest of the user document. */
+export async function updateNotificationPreferences(
+  userId: string,
+  changes: NotificationPreferenceChanges
+): Promise<void> {
+  const updates = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
+  if (Object.keys(updates).length === 0) return;
+  await updateDoc(doc(db, COLLECTIONS.users, userId), updates);
+}
+
 /**
  * Returns the user's FamilyAccess record (one family per user in this project),
  * or null if they haven't joined or created a family yet.
@@ -170,7 +184,7 @@ export function getAuthErrorMessage(error: unknown): string {
     case "auth/email-already-in-use":
       return "An account with this email already exists.";
     case "auth/weak-password":
-      return "Please choose a stronger password (at least 6 characters).";
+      return "Please choose a stronger password (at least 8 characters).";
     case "auth/too-many-requests":
       return "Too many attempts. Please wait a moment and try again.";
     case "auth/network-request-failed":

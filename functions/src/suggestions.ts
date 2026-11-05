@@ -2,14 +2,12 @@
 // Hybrid suggestions (FR10): deterministic rules pick WHAT is recommended;
 // Gemini (optional) only rewords the titles. Requires "resolveJsonModule": true in tsconfig.
 import { GoogleGenAI } from "@google/genai";
-import { getApps, initializeApp } from "firebase-admin/app";
-import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from "firebase-admin/firestore";
 import { defineSecret } from "firebase-functions/params";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { DAY_MS, db, generateWithFallback, REGION } from "./common";
 import guidelineFile from "./guidelines.json";
 
-if (getApps().length === 0) initializeApp();
-const db = getFirestore();
 const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
 
 // Dev only: set INCLUDE_UNVERIFIED=true in functions/.env.local to test with draft data.
@@ -17,7 +15,6 @@ const INCLUDE_UNVERIFIED = process.env.INCLUDE_UNVERIFIED === "true";
 const MAX_PER_MEMBER = 5;
 const DEFAULT_LEAD_DAYS = 30; // a dose appears this long before it is due
 const OVERDUE_AFTER_DAYS = 30;
-const DAY_MS = 86_400_000;
 
 // ---------- guideline schema ----------
 
@@ -191,16 +188,15 @@ async function killSwitchOn(): Promise<boolean> {
 async function friendlyTitles(titles: string[]): Promise<string[]> {
   try {
     const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY.value() });
-    const out = await ai.models.generateContent({
-      model: "gemini-2.5-flash", // check Google's docs for the current model name
-      contents:
-        `Rewrite each health reminder title as a short, friendly phrase (max 10 words) for a layperson. ` +
+    const out = await generateWithFallback(
+      ai,
+      `Rewrite each health reminder title as a short, friendly phrase (max 10 words) for a layperson. ` +
         `Keep the meaning identical and keep any dose number or the word "booster" exactly. ` +
         `Do not add medical claims, advice or dosing. ` +
         `Return ONLY a JSON array of ${titles.length} strings in the same order.\n` +
         JSON.stringify(titles),
-      config: { responseMimeType: "application/json", temperature: 0.2 },
-    });
+      { maxOutputTokens: 2000, timeoutMs: 8_000 }
+    );
     const parsed = JSON.parse(out.text ?? "[]");
     const ok =
       Array.isArray(parsed) &&
@@ -220,7 +216,7 @@ async function friendlyTitles(titles: string[]): Promise<string[]> {
 // ---------- callables ----------
 
 export const getSuggestions = onCall(
-  { secrets: [GEMINI_API_KEY], region: "asia-southeast1" },
+  { secrets: [GEMINI_API_KEY], region: REGION },
   async (req) => {
     if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.");
     const uid = req.auth.uid;
@@ -241,6 +237,8 @@ export const getSuggestions = onCall(
     if (role === "dependent") members = members.filter((m) => m.linkedUserId === uid);
     if (requested) members = members.filter((m) => requested.includes(m.id));
     if (members.length === 0) return { suggestions: [] };
+
+    console.log("suggestions", { uid, role, requested, memberCount: members.length });
 
     const [apptSnap, dismissSnap] = await Promise.all([
       db.collection("appointments").where("familyId", "==", familyId).get(),
@@ -307,7 +305,7 @@ export const getSuggestions = onCall(
  * reason "already_done": series only. Records that this dose, and every earlier one, was given
  * before the app was used, so the series moves on to the next dose.
  */
-export const dismissSuggestion = onCall({ region: "asia-southeast1" }, async (req) => {
+export const dismissSuggestion = onCall({ region: REGION }, async (req) => {
   if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.");
   const { familyId, memberId, guidelineId } = req.data ?? {};
   const reason = req.data?.reason === "already_done" ? "already_done" : "dismissed";

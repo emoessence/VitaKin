@@ -4,6 +4,7 @@ import { Banner } from "@/components/Banner";
 import { Card } from "@/components/Card";
 import { Screen } from "@/components/Screen";
 import { useToast } from "@/components/Toast";
+import { ToggleRow } from "@/components/ToggleRow";
 import { borderWidth, getTypography, spacing, TextSizePreference, touchTarget } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -11,7 +12,7 @@ import { updateAccessibilityPreference } from "@/services/authService";
 import type { AccessibilityPreference } from "@/types/User";
 import { Stack } from "expo-router";
 import { Fragment, useState } from "react";
-import { Pressable, StyleSheet, Switch, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 const SIZES: { value: TextSizePreference; label: string }[] = [
   { value: "default", label: "Default" },
@@ -84,49 +85,6 @@ function TextSizeControl({
   );
 }
 
-interface ToggleRowProps {
-  label: string;
-  description?: string;
-  value: boolean;
-  onChange: (next: boolean) => void;
-  topDivider?: boolean;
-}
-
-/** The whole row is the switch, so the touch target is the full width, not just the thumb. */
-function ToggleRow({ label, description, value, onChange, topDivider }: ToggleRowProps) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      onPress={() => onChange(!value)}
-      accessibilityRole="switch"
-      accessibilityLabel={label}
-      accessibilityHint={description}
-      accessibilityState={{ checked: value }}
-      style={[
-        styles.row,
-        topDivider && { borderTopWidth: borderWidth.thin, borderTopColor: colors.border },
-      ]}
-    >
-      <View style={styles.rowText}>
-        <AppText>{label}</AppText>
-        {description ? (
-          <AppText variant="caption" color="textSecondary">
-            {description}
-          </AppText>
-        ) : null}
-      </View>
-      <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Switch
-          value={value}
-          trackColor={{ false: colors.borderStrong, true: colors.primary }}
-          ios_backgroundColor={colors.borderStrong}
-          thumbColor={colors.background}
-        />
-      </View>
-    </Pressable>
-  );
-}
-
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <View style={styles.section}>
@@ -147,7 +105,7 @@ export default function AccessibilitySettingsScreen() {
   // Changes show immediately; they are dropped again if saving fails.
   const [pending, setPending] = useState<Partial<AccessibilityPreference>>({});
   const pref = { ...user?.accessibilityPreference, ...pending };
-  const size: TextSizePreference = pref.textSize ?? (pref.largeText ? "large" : "default");
+  const size: TextSizePreference = pref.textSize ?? "default";
   const preview = getTypography(size).body;
 
   async function change(changes: Partial<AccessibilityPreference>) {
@@ -231,14 +189,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   stop: { width: 16, height: 16, borderRadius: 8 },
-  preview: { padding: spacing.md, borderTopWidth: borderWidth.thin },
-  row: {
-    minHeight: touchTarget.min,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  rowText: { flex: 1 },
+  preview: { padding: spacing.md, borderTopWidth: borderWidth.thin }
 });

@@ -1,11 +1,8 @@
 //src/services/inviteService.ts
-import { getApp } from "firebase/app";
-import { getFunctions, httpsCallable } from "firebase/functions";
+import { httpsCallable } from "firebase/functions";
 import type { AccessRole } from "../types/FamilyAccess";
 import "./firebaseConfig"; // makes sure the Firebase app exists before getApp()
-
-/** Must match REGION in functions/src/index.ts. */
-const functions = getFunctions(getApp(), "asia-southeast1");
+import { functions } from "./firebaseConfig";
 
 export interface CreateInviteInput {
   familyId: string;

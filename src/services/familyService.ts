@@ -12,11 +12,12 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
 import { AccessRole, FamilyAccess } from "../types/FamilyAccess";
 import { FamilyGroup } from "../types/FamilyGroup";
 import { FamilyMember } from "../types/FamilyMember";
 import { getUserFamilyAccess } from "./authService";
-import { auth, db } from "./firebaseConfig";
+import { db, functions } from "./firebaseConfig";
 import { COLLECTIONS, stripUndefined } from "./serviceUtils";
 
 export interface FamilyContext {
@@ -57,16 +58,6 @@ function validateMemberDetails(name: string, dateOfBirth: Date): void {
   if (dateOfBirth.getTime() > Date.now()) {
     throw new Error("Date of birth cannot be in the future.");
   }
-}
-
-export function getMemberAge(dateOfBirth: Timestamp, now = new Date()): number {
-  const dob = dateOfBirth.toDate();
-  let age = now.getFullYear() - dob.getFullYear();
-  const hadBirthday =
-    now.getMonth() > dob.getMonth() ||
-    (now.getMonth() === dob.getMonth() && now.getDate() >= dob.getDate());
-  if (!hadBirthday) age -= 1;
-  return age;
 }
 
 // ----------------------------------------------------------------------
@@ -255,20 +246,11 @@ export async function updateFamilyMember(
 }
 
 /**
- * Deletes the profile document ONLY. The member's medications, appointments,
- * readings etc. are NOT removed (security rules block clients from deleting
- * dose history). A Cloud Function on member deletion must cascade-delete them;
- * do not ship this action without it.
+ * Permanently removes a profile and all its records via a Cloud Function (the rules block client deletes).
+ * Managed profiles: any caregiver. Linked profiles: the family owner only.
  */
-export async function deleteFamilyMember(memberId: string): Promise<void> {
-  const ref = doc(db, COLLECTIONS.familyMembers, memberId);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) return;
-  const member = snap.data() as FamilyMember;
-  if (member.linkedUserId && member.linkedUserId === auth.currentUser?.uid) {
-    throw new Error("You cannot delete your own profile.");
-  }
-  await deleteDoc(ref);
+export async function deleteFamilyMember(familyId: string, memberId: string): Promise<void> {
+  await httpsCallable(functions, "deleteFamilyMember")({ familyId, memberId });
 }
 
 // ----------------------------------------------------------------------
@@ -288,27 +270,6 @@ export async function getFamilyAccessList(
   return snap.docs.map((d) => d.data() as FamilyAccess);
 }
 
-/**
- * Creator-only: grants an existing user access. To invite by email, a Cloud
- * Function must look up the user's uid first (clients cannot search users).
- */
-export async function grantFamilyAccess(
-  familyId: string,
-  userId: string,
-  accessRole: AccessRole
-): Promise<FamilyAccess> {
-  const accessId = familyAccessId(familyId, userId);
-  const access: FamilyAccess = {
-    accessId,
-    familyId,
-    userId,
-    accessRole,
-    grantedAt: Timestamp.now(),
-  };
-  await setDoc(doc(db, COLLECTIONS.familyAccess, accessId), access);
-  return access;
-}
-
 export async function setFamilyAccessRole(
   familyId: string,
   userId: string,
@@ -317,18 +278,5 @@ export async function setFamilyAccessRole(
   await updateDoc(
     doc(db, COLLECTIONS.familyAccess, familyAccessId(familyId, userId)),
     { accessRole }
-  );
-}
-
-/** Creator-only. The creator cannot revoke their own access. */
-export async function revokeFamilyAccess(
-  familyId: string,
-  userId: string
-): Promise<void> {
-  if (userId === auth.currentUser?.uid) {
-    throw new Error("You cannot remove your own access.");
-  }
-  await deleteDoc(
-    doc(db, COLLECTIONS.familyAccess, familyAccessId(familyId, userId))
   );
 }

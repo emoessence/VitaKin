@@ -78,7 +78,7 @@ const possessive = (name: string) => (name.endsWith("s") ? `${name}'` : `${name}
  * appointments in the next 48 hours. Items newer than User.notificationsSeenAt are unread.
  * TODO: when the FCM dispatcher Cloud Function stores what it sends, read that instead.
  */
-async function loadNotifications(ctx: FamilyContext | null, seenAt: number): Promise<NotificationItem[]> {
+async function loadNotifications(ctx: FamilyContext | null, seenAt: number, includeOthersMissed: boolean) {
   if (!ctx) return EMPTY;
   const { family, access, ownMember } = ctx;
   const familyId = family.familyId;
@@ -112,12 +112,13 @@ async function loadNotifications(ctx: FamilyContext | null, seenAt: number): Pro
   const items: NotificationItem[] = [];
 
   medications.forEach((med, index) => {
+    if (!includeOthersMissed && med.memberId !== ownId) return;
+
     const createdAt = med.createdAt.toMillis();
     for (let back = 0; back < LOOKBACK_DAYS; back++) {
       const day = new Date(now);
       day.setDate(day.getDate() - back);
       for (const time of dosesScheduledToday(med, day)) {
-        if (time.getTime() < createdAt) continue; // dose from before the medication was added
         if (now.getTime() - time.getTime() <= MISSED_GRACE_MS) continue; // not missed (yet)
         const log = logsPerMedication[index].find((l) => l.scheduledTime.toMillis() === time.getTime());
         if (log && log.status !== "missed") continue; // taken or skipped
@@ -235,8 +236,8 @@ export default function NotificationsScreen() {
   // seenAt is read when the loader runs but is not a dependency: marking notifications
   // as seen below must not trigger another load.
   const { data, loading, error, reload } = useFocusLoad(
-    () => loadNotifications(familyContext, user?.notificationsSeenAt?.toMillis() ?? 0),
-    [familyId, ownId, isCaregiver]
+    () => loadNotifications(familyContext, user?.notificationsSeenAt?.toMillis() ?? 0, user?.familyMissedDoseAlerts !== false),
+[   familyId, ownId, isCaregiver, user?.familyMissedDoseAlerts]
   );
 
   const items = data ?? EMPTY;

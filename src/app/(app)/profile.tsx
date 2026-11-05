@@ -101,7 +101,7 @@ export default function ProfileScreen() {
 
       <Section title="Preferences">
         <ListRow label="Accessibility settings" onPress={() => router.push("/accessibility-settings")} />
-        <ListRow topDivider label="Notification preferences" onPress={() => router.push("/notifications")} />
+        <ListRow topDivider label="Notification preferences" onPress={() => router.push("/notification-preferences")} />
       </Section>
 
       <Section title="Account">

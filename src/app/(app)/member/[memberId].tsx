@@ -4,6 +4,7 @@ import { Avatar } from "@/components/Avatar";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { InviteRoleDialog } from "@/components/InviteRoleDialog";
 import { ListRow } from "@/components/ListRow";
 import { Screen } from "@/components/Screen";
@@ -12,6 +13,7 @@ import { spacing } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
 import {
+  deleteFamilyMember,
   getFamilyAccessList,
   getFamilyMember,
   getFamilyMembers,
@@ -33,8 +35,11 @@ export default function MemberDetailScreen() {
   const myUserId = familyContext?.access.userId;
   const isCaregiver = familyContext?.access.accessRole === "caregiver";
   const perms = getFamilyPermissions(family, familyContext?.access);
+
   const [inviting, setInviting] = useState(false);
   const [roleDialog, setRoleDialog] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
   const { data, loading, error, reload } = useFocusLoad(async () => {
     if (!family || !isCaregiver) return null;
@@ -50,44 +55,25 @@ export default function MemberDetailScreen() {
   const linked = member?.linkStatus === "linked" && !!member.linkedUserId;
   const pending = member?.linkStatus === "pending";
 
-  /* async function handleInvite() {
+  async function handleInvite(role: AccessRole) {
     if (!family || !member) return;
     setInviting(true);
     try {
       const { code, expiresAt, inviteId } = await createInvite({
-        familyId: family.familyId, role: "dependent", memberId: member.memberId,
+        familyId: family.familyId,
+        role,
+        memberId: member.memberId,
       });
       router.push({
         pathname: "/invite-code",
-        params: { code, expiresAt: String(expiresAt), name: member.name, role: "dependent", inviteId },
+        params: { code, expiresAt: String(expiresAt), name: member.name, role, inviteId },
       });
     } catch (e) {
-      console.error("createInvite failed:", e);
       toast.show(getInviteErrorMessage(e), "error");
     } finally {
       setInviting(false);
     }
-  } */
-
-async function handleInvite(role: AccessRole) {
-  if (!family || !member) return;
-  setInviting(true);
-  try {
-    const { code, expiresAt, inviteId } = await createInvite({
-      familyId: family.familyId,
-      role,
-      memberId: member.memberId,
-    });
-    router.push({
-      pathname: "/invite-code",
-      params: { code, expiresAt: String(expiresAt), name: member.name, role, inviteId },
-    });
-  } catch (e) {
-    toast.show(getInviteErrorMessage(e), "error");
-  } finally {
-    setInviting(false);
   }
-}
 
   async function handleCancelInvite() {
     if (!family || !member) return;
@@ -138,6 +124,20 @@ async function handleInvite(role: AccessRole) {
       });
     return rows;
   })();
+
+  async function handleRemove() {
+    if (!family || !member) return;
+    setRemoving(true);
+    try {
+      await deleteFamilyMember(family.familyId, member.memberId);
+      toast.show(`${member.name} was removed from your family.`);
+      router.back();
+    } catch (e) {
+      toast.show(getInviteErrorMessage(e), "error");
+      setRemoving(false);
+      setConfirmRemove(false);
+    }
+  }
 
   return (
     <Screen edges={["bottom", "left", "right"]}>
@@ -228,6 +228,27 @@ async function handleInvite(role: AccessRole) {
           <AppText variant="caption" color="textSecondary">
             To change access, go to Manage family access.
           </AppText>
+
+          {!linked && (
+            <Button
+              label="Remove from family"
+              variant="secondary"
+              tone="danger"
+              icon="trash-outline"
+              onPress={() => setConfirmRemove(true)}
+            />
+          )}
+
+          <ConfirmDialog
+            visible={confirmRemove}
+            title="Remove this person?"
+            message={`${member?.name ?? "This person"}'s profile and all their medications, appointments, readings and family health history will be permanently deleted. This cannot be undone.`}
+            confirmLabel="Remove permanently"
+            destructive
+            loading={removing}
+            onConfirm={handleRemove}
+            onCancel={() => setConfirmRemove(false)}
+          />
 
           <InviteRoleDialog
             visible={roleDialog}

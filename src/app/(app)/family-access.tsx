@@ -14,7 +14,7 @@ import { getFamilyAccessList, getFamilyMembers, setFamilyAccessRole } from "@/se
 import { getInviteErrorMessage, revokeMemberAccess } from "@/services/inviteService";
 import type { AccessRole, FamilyAccess } from "@/types/FamilyAccess";
 import type { FamilyMember } from "@/types/FamilyMember";
-import { accessSubtitle, findOwner, getServiceErrorMessage, groupTitle } from "@/utils/family";
+import { accessSubtitle, findOwner, firstName, getServiceErrorMessage, groupTitle } from "@/utils/family";
 import { getFamilyPermissions } from "@/utils/familyPermissions";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
@@ -24,7 +24,7 @@ type Target = { access: FamilyAccess; name: string };
 
 /**
  * Who can sign in to this family. Caregivers see "Family access"; dependents see "Data access".
- * The family owner can invite caregivers, change a caregiver's level, and remove anyone's access.
+ * The family owner change a user access level, and unlink anyone's account.
  */
 export default function FamilyAccessScreen() {
   const router = useRouter();
@@ -79,7 +79,8 @@ export default function FamilyAccessScreen() {
       return nameOf(x.a.userId).localeCompare(nameOf(y.a.userId));
     });
 
-  const ownerName = owner?.name.trim().split(/\s+/)[0];
+  //const ownerName = owner?.name.trim().split(/\s+/)[0];
+  const ownerName = owner ? firstName(owner.name) : undefined;
 
   async function handleChangeRole() {
     if (!family || !roleTarget) return;
@@ -102,7 +103,7 @@ export default function FamilyAccessScreen() {
     setRemoving(true);
     try {
       await revokeMemberAccess(family.familyId, removeTarget.access.userId);
-      toast.show(`${removeTarget.name}'s access was removed.`);
+      toast.show(`${removeTarget.name}'s account was unlinked.`);
       reload();
     } catch (e) {
       toast.show(getInviteErrorMessage(e), "error");
@@ -119,7 +120,7 @@ export default function FamilyAccessScreen() {
     const toCaregiver = target.access.accessRole === "dependent";
     Alert.alert(target.name, undefined, [
       { text: toCaregiver ? "Make caregiver" : "Make dependent", onPress: () => setRoleTarget(target) },
-      { text: "Remove access", style: "destructive", onPress: () => setRemoveTarget(target) },
+      { text: "Unlink account", style: "destructive", onPress: () => setRemoveTarget(target) },
       { text: "Cancel", style: "cancel" },
     ]);
   }
@@ -151,7 +152,7 @@ export default function FamilyAccessScreen() {
                   subtitle={accessSubtitle(a.accessRole, isOwner)}
                   leading={<Avatar name={name} id={person?.memberId} />}
                   onPress={editable ? () => openActions({ access: a, name }) : undefined}
-                  accessibilityHint={editable ? "Change this person's role or remove their access" : undefined}
+                  accessibilityHint={editable ? "Change this person's role or unlink their account" : undefined}
                 />
               </Card>
             );
@@ -165,7 +166,7 @@ export default function FamilyAccessScreen() {
 
           <AppText variant="caption" color="textSecondary">
             {perms.canManageFamilyAccess
-              ? "Tap a person to change their role or remove their access. To invite a dependent, open their profile under Manage family members."
+              ? "Tap a person to change their role or unlink their account. To invite a dependent, open their profile under Manage family members."
               : `To change access, contact ${ownerName ? `${ownerName} (the family group owner)` : "the family group owner"}.`}
           </AppText>
         </>
@@ -173,13 +174,13 @@ export default function FamilyAccessScreen() {
       
       <ConfirmDialog
         visible={!!removeTarget}
-        title="Remove access?"
+        title="Unlink account?"
         message={
           removeTarget
             ? `${removeTarget.name} will no longer be able to sign in to this family. Their profile and health records stay as a managed profile.`
             : ""
         }
-        confirmLabel="Remove access"
+        confirmLabel="Unlink account"
         destructive
         loading={removing}
         onConfirm={handleRemove}

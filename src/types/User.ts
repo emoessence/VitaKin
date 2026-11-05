@@ -5,7 +5,10 @@ import { Timestamp } from "firebase/firestore";
 export interface User {
   userId: string;
   email: string;
+  /** Master switch for push notifications. Missing or true = on. */
   notificationPreference: boolean;
+  /** Caregivers only: receive missed-dose alerts about OTHER family members. Missing or true = on. */
+  familyMissedDoseAlerts?: boolean;
   accessibilityPreference: AccessibilityPreference;
   createdAt: Timestamp;
   notificationsSeenAt?: Timestamp; // notifications newer than this show as unread

@@ -142,8 +142,9 @@ export function dosesScheduledToday(med: Medication, now: Date): Date[] {
   const days = med.schedule.daysOfWeek;
   if (days && days.length > 0 && !days.includes(now.getDay())) return [];
 
-  const startsAt = med.startDate.toDate().getTime();
+  // Same rule as the missed-dose Cloud Function: nothing before the medication was added.
+  const earliest = Math.max(med.startDate.toDate().getTime(), med.createdAt.toMillis());
   return med.schedule.times
     .map((time) => timeStringToDate(time, now))
-    .filter((date) => date.getTime() >= startsAt);
+    .filter((date) => date.getTime() >= earliest);
 }

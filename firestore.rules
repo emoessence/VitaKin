@@ -166,8 +166,7 @@ service cloud.firestore {
                     && !request.resource.data.diff(resource.data).affectedKeys()
                         .hasAny(['familyId', 'linkedUserId', 'linkStatus', 'memberId']);
 
-      allow delete: if isCaregiver(resource.data.familyId)
-                    && resource.data.get('linkedUserId', null) == null;
+      allow delete: if false;
     
     }
 

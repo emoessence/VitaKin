@@ -1,6 +1,7 @@
 // functions/src/common.ts
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { getApps, initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, Timestamp, type DocumentData } from "firebase-admin/firestore";
 
 if (getApps().length === 0) initializeApp();
 export const db = getFirestore();
@@ -45,6 +46,7 @@ export interface MemberInfo {
 export class FamilyLookup {
   private members = new Map<string, MemberInfo | null>();
   private caregiverIds = new Map<string, string[]>();
+  private missedAlertPref = new Map<string, boolean>();
 
   async member(memberId: string): Promise<MemberInfo | null> {
     if (!this.members.has(memberId)) {
@@ -77,4 +79,68 @@ export class FamilyLookup {
     const m = await this.member(memberId);
     return m?.linkedUserId ? [m.linkedUserId] : this.caregivers(familyId);
   }
+
+  /**
+ * Who gets a missed-dose alert (FR8): the person's own account always, other caregivers
+ * unless they turned "Missed doses of other family members" off.
+ */
+  async missedDoseRecipients(familyId: string, memberId: string): Promise<string[]> {
+    const [member, caregivers] = await Promise.all([this.member(memberId), this.caregivers(familyId)]);
+    const unknown = caregivers.filter((id) => !this.missedAlertPref.has(id));
+    if (unknown.length > 0) {
+      const snaps = await db.getAll(...unknown.map((id) => db.doc(`users/${id}`)));
+      snaps.forEach((s) => this.missedAlertPref.set(s.id, s.get("familyMissedDoseAlerts") !== false));
+    }
+    return caregivers.filter((id) => id === member?.linkedUserId || this.missedAlertPref.get(id) !== false);
+  }
+}
+
+/** Dose instants (UTC ms) for one Malaysian day, honouring end date, weekdays, start date and createdAt. */
+export function doseTimesOnDay(med: DocumentData, dayStart: Date): number[] {
+  const end = med.endDate as Timestamp | undefined;
+  if (end && end.toMillis() < dayStart.getTime()) return [];
+
+  const days: number[] | undefined = med.schedule?.daysOfWeek;
+  const weekday = new Date(dayStart.getTime() + MYT_OFFSET_MS).getUTCDay();
+  if (days && days.length > 0 && !days.includes(weekday)) return [];
+
+  const earliest = Math.max(
+    (med.startDate as Timestamp).toMillis(),
+    (med.createdAt as Timestamp | undefined)?.toMillis() ?? 0
+  );
+  return ((med.schedule?.times ?? []) as string[])
+    .map((t) => {
+      const [h, m] = t.split(":").map(Number);
+      return dayStart.getTime() + (h * 60 + m) * 60_000;
+    })
+    .filter((at) => at >= earliest);
+}
+
+/** One list for every Gemini call. Newest first; each is tried in order. */
+export const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"];
+
+export async function generateWithFallback(
+  ai: GoogleGenAI,
+  contents: string,
+  opts: { maxOutputTokens?: number; timeoutMs?: number } = {}
+) {
+  let lastError: unknown;
+  for (const model of GEMINI_MODELS) {
+    try {
+      return await ai.models.generateContent({
+        model,
+        contents,
+        config: {
+          responseMimeType: "application/json",
+          temperature: 0.2,
+          maxOutputTokens: opts.maxOutputTokens ?? 1000,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          httpOptions: { timeout: opts.timeoutMs ?? 20_000 },
+        },
+      });
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError;
 }
