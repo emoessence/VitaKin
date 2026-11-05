@@ -8,6 +8,7 @@ import { Screen } from "@/components/Screen";
 import { useToast } from "@/components/Toast";
 import { borderWidth, iconSize, layout, radius, spacing } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
+import { useMemberFilter } from "@/context/MemberFilterContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
 import {
@@ -109,16 +110,6 @@ function dateChip(date: Date, now: Date = new Date()): string[] {
 /** "for Sister" / "for you". Undefined for dependents, who only ever see their own items. */
 const forWhom = (label?: string) => (label ? (label === "You" ? "for you" : `for ${label}`) : undefined);
 
-/* interface AppointmentCardProps {
-  item: AppointmentItem;
-  Shown for caregivers only; dependents only ever see their own appointments. 
-  member?: FamilyMember;
-  memberLabel?: string;
-  canManage: boolean;
-  onOpen: () => void;
-  onMenu: () => void;
-} */
-
 interface AppointmentCardProps {
   item: AppointmentItem;
   /** Shown for caregivers only; dependents only ever see their own appointments. */
@@ -126,45 +117,6 @@ interface AppointmentCardProps {
   memberLabel?: string;
   onOpen: () => void;
 }
-
-/** One appointment. Decides the menu and detail lines; ItemCard draws the layout. */
-/* function AppointmentCard({ item, member, memberLabel, canManage, onOpen, onMenu }: AppointmentCardProps) {
-  const { appointment, hasReminder } = item;
-  const at = appointment.scheduledAt.toDate();
-  // Name first when spoken, so a screen reader user hears what it is before when it is.
-  const spoken = [
-    appointment.title,
-    forWhom(memberLabel),
-    appointment.type === "vaccination" ? "vaccination" : undefined,
-    formatSpokenWhen(at),
-    appointment.location,
-    hasReminder ? "reminder set" : undefined,
-  ]
-    .filter(Boolean)
-    .join(", ");
-
-  const meta = appointment.location ? (
-    <CardDetail icon="location-outline" text={appointment.location} />
-  ) : undefined;
-
-  const right = hasReminder ? (
-    <CardTag icon="notifications-outline" label="Reminder set" tone="success" />
-  ) : undefined;
-
-  return (
-    <ItemCard
-      member={member}
-      memberLabel={memberLabel}
-      right={right}
-      when={formatWhen(at)}
-      title={appointment.title}
-      meta={meta}
-      spoken={spoken}
-      accessibilityHint="Opens appointment details"
-      onOpen={onOpen}
-    />
-  );
-} */
 
 function AppointmentCard({ item, member, memberLabel, onOpen }: AppointmentCardProps) {
   const { appointment, hasReminder } = item;
@@ -215,24 +167,10 @@ interface SuggestionCardProps {
 
 /** One AI suggestion. Not tappable; the Dismiss / Accept buttons are the actions. */
 function SuggestionCard({ suggestion, member, memberLabel, onAccept, onDismiss, onAlreadyGiven }: SuggestionCardProps) {
-  
-  const meta = (
-    <>
-      {/* <CardDetail text={value} /> */}
-      {/* <CardDetail
-        icon={DIRECTION_ICON[status.direction]}
-        text={status.note}
-      /> */}
-      <CardDetail icon="time-outline" text={suggestion.when} />
-    </>
-  );
-
   return (
     <ItemCard
       member={member}
       memberLabel={memberLabel}
-      chipIcon="rocket-outline"
-      //title={title}
       title={suggestion.title}
       meta={<CardDetail icon="information-circle-outline" text={`Source: ${suggestion.source}`} />}
       spoken={[memberLabel, "AI-assisted suggestion", suggestion.when, suggestion.title, `Source: ${suggestion.source}`]
@@ -271,37 +209,6 @@ function SuggestionCard({ suggestion, member, memberLabel, onAccept, onDismiss, 
       }
       />
     );
-    {/* <ItemCard
-      member={member}
-      memberLabel={memberLabel}
-      when={suggestion.when}
-      title={suggestion.title}
-      spoken={[suggestion.title, forWhom(memberLabel), "AI-assisted suggestion", suggestion.when]
-        .filter(Boolean)
-        .join(", ")}
-      footer={
-        <View style={styles.actions}>
-          <View style={styles.flex}>
-            <Button
-              label="Dismiss"
-              variant="secondary"
-              tone="danger"
-              onPress={onDismiss}
-              accessibilityHint="Hides this suggestion"
-            />
-          </View>
-          <View style={styles.flex}>
-            <Button
-              label="Accept"
-              variant="secondary"
-              onPress={onAccept}
-              accessibilityHint={`Adds ${suggestion.title} as an appointment`}
-            />
-          </View>
-        </View>
-      }
-    /> */}
-  
 }
 
 export default function AppointmentScreen() {
@@ -309,9 +216,7 @@ export default function AppointmentScreen() {
   const toast = useToast();
   const { colors } = useTheme();
   const { familyContext } = useAuth();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  /* const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
-  const [cancelling, setCancelling] = useState(false); */
+  //const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<string[]>([]);
 
   const familyId = familyContext?.family.familyId;
@@ -325,6 +230,7 @@ export default function AppointmentScreen() {
   ]);
 
   const appts = data ?? EMPTY;
+  const { selectedId, toggle } = useMemberFilter(appts.members);
   const forSelected = <T,>(items: T[], memberOf: (item: T) => string) =>
     selectedId ? items.filter((i) => memberOf(i) === selectedId) : items;
   const today = forSelected(appts.today, (i) => i.appointment.memberId);
@@ -348,42 +254,15 @@ export default function AppointmentScreen() {
         type: s.type,
         source: "ai_suggested",
         guidelineId: s.guidelineId,
+        doseNumber: String(s.doseNumber),
       },
     });
-
-/*   function openMenu(a: Appointment) {
-    Alert.alert(a.title, undefined, [
-      { text: "Edit", onPress: () => openEdit(a) },
-      { text: "Cancel appointment", style: "destructive", onPress: () => setCancelTarget(a) },
-      { text: "Close", style: "cancel" },
-    ]);
-  }
- */
-  /* async function handleCancel() {
-    if (!cancelTarget) return;
-    setCancelling(true);
-    try {
-      await cancelAppointment(cancelTarget.appointmentId);
-      await deleteRemindersForEntity(
-        { familyId: cancelTarget.familyId, memberId: cancelTarget.memberId },
-        "appointment",
-        cancelTarget.appointmentId
-      );
-      toast.show("Appointment cancelled.");
-    } catch {
-      toast.show("We could not cancel this appointment. Please try again.", "error");
-    } finally {
-      setCancelling(false);
-      setCancelTarget(null);
-      reload();
-    }
-  } */
 
   /** Saved on the server, so the suggestion stays hidden after a reload. */
   async function handleDismiss(s: Suggestion) {
     if (!familyId) return;
     try {
-      await dismissSuggestion(familyId, s.memberId, s.guidelineId);
+      await dismissSuggestion(familyId, s.memberId, s.guidelineId, s.doseNumber);
     } catch {
       toast.show("We could not dismiss this suggestion. Please try again.", "error");
       return;
@@ -448,7 +327,7 @@ export default function AppointmentScreen() {
           <MemberSelector
             members={appts.members}
             selectedId={selectedId}
-            onSelect={(id) => setSelectedId(id === selectedId ? null : id)}
+            onSelect={toggle}
             ownMemberId={ownId}
           />
         )}
@@ -545,52 +424,9 @@ export default function AppointmentScreen() {
       >
         <Ionicons name="add" size={iconSize.lg} color={colors.primary} />
       </Pressable>
-
-      {/* <ConfirmDialog
-        visible={!!cancelTarget}
-        title="Cancel this appointment?"
-        message={
-          cancelTarget
-            ? `${cancelTarget.title} on ${formatWhen(cancelTarget.scheduledAt.toDate())} will be cancelled and its reminders removed.`
-            : ""
-        }
-        confirmLabel="Cancel appointment"
-        cancelLabel="Keep appointment"
-        destructive
-        loading={cancelling}
-        onConfirm={handleCancel}
-        onCancel={() => setCancelTarget(null)}
-      /> */}
     </View>
   );
 }
-
-/* const styles = StyleSheet.create({
-  root: { flex: 1 },
-  flex: { flex: 1 },
-  section: { gap: spacing.sm },
-  suggestedHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  actions: { flexDirection: "row", gap: spacing.md },
-  rightSlot: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  fabSpace: { height: layout.fabSize + spacing.lg },
-  fab: {
-    position: "absolute",
-    right: layout.screenPadding,
-    bottom: spacing.md,
-    width: layout.fabSize,
-    height: layout.fabSize,
-    borderRadius: radius.md,
-    borderWidth: borderWidth.medium,
-    alignItems: "center",
-    justifyContent: "center",
-    elevation: 4,
-    shadowColor: "#000",
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-  },
-}); */
 
 const styles = StyleSheet.create({
   root: { flex: 1 },

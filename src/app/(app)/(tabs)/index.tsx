@@ -7,41 +7,31 @@ import { ScheduleCard } from "@/components/ScheduleCard";
 import { Screen } from "@/components/Screen";
 import { borderWidth, iconSize, radius, spacing, touchTarget } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
+import { useMemberFilter } from "@/context/MemberFilterContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
 import { getTodaysAppointments } from "@/services/appointmentService";
 import { FamilyContext, getFamilyMembers } from "@/services/familyService";
 import { getDoseLogs, getMedicationsForFamily, getMedicationsForMember } from "@/services/medicationService";
+import { fetchSuggestions, type Suggestion } from "@/services/suggestionService";
 import type { FamilyMember } from "@/types/FamilyMember";
 import type { MedicationDoseLog } from "@/types/Medication";
+import { formatTimeOfDay } from "@/utils/date";
 import { firstName } from "@/utils/family";
-import { dosesScheduledToday } from "@/utils/medication";
+import { dosesScheduledToday, MISSED_GRACE_MS } from "@/utils/medication";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
-/**
- * A dose with no "taken" / "skipped" log becomes "missed" this long after its scheduled time.
- * Keep in step with the Cloud Function that sends missed-dose alerts (FR8).
- */
-const MISSED_GRACE_MS = 30 * 60 * 1000;
+/** Home only previews suggestions; the Appointment tab has the full list and the Accept / Dismiss buttons. */
+const MAX_HOME_SUGGESTIONS = 3;
 
 interface HomeItem {
   key: string;
   kind: "dose" | "appointment";
   memberId: string;
   time: Date;
-  /** "Amlodipine 5mg" or the appointment title. */
-  text: string;
-}
-
-interface Suggestion {
-  key: string;
-  memberId: string;
-  /** e.g. "This week" */
-  when: string;
-  /** e.g. "Flu vaccination" */
+  /** "Amlodipine 1 tablet" or the appointment title. */
   text: string;
 }
 
@@ -49,6 +39,7 @@ interface HomeData {
   members: FamilyMember[];
   attention: HomeItem[];
   today: HomeItem[];
+  suggestions: Suggestion[];
 }
 
 interface QuickActionProps {
@@ -57,37 +48,11 @@ interface QuickActionProps {
   onPress: () => void;
 }
 
-const EMPTY: HomeData = { members: [], attention: [], today: [] };
+const EMPTY: HomeData = { members: [], attention: [], today: [], suggestions: [] };
 
-/**
- * TODO (FR10): fill from the AI Assistance Module once it exists (Cloud Function).
- * Until then the Suggested section stays hidden.
- */
-const suggestions: Suggestion[] = [];
-
-function formatTime(date: Date): string {
-  return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-}
-
-/** Dose times for today, honouring the medication's weekdays, start date and end date. */
-/*function dosesScheduledToday(med: Medication, now: Date): Date[] {
-  const dayStart = new Date(now);
-  dayStart.setHours(0, 0, 0, 0);
-  if (med.endDate && med.endDate.toDate().getTime() < dayStart.getTime()) return [];
-
-  const days = med.schedule.daysOfWeek;
-  if (days && days.length > 0 && !days.includes(now.getDay())) return [];
-
-  const startsAt = med.startDate.toDate().getTime();
-  return med.schedule.times
-    .map((time) => {
-      const [hours, minutes] = time.split(":").map(Number);
-      const date = new Date(now);
-      date.setHours(hours, minutes, 0, 0);
-      return date;
-    })
-    .filter((date) => date.getTime() >= startsAt);
-} */
+/** Most urgent first: Overdue, Due now, then This month. */
+const SUGGESTION_RANK: Record<string, number> = { Overdue: 0, "Due now": 1, "This month": 2 };
+const suggestionRank = (s: Suggestion) => SUGGESTION_RANK[s.when] ?? 3;
 
 function QuickAction({ label, icon, onPress }: QuickActionProps) {
   const { colors } = useTheme();
@@ -120,8 +85,6 @@ function QuickAction({ label, icon, onPress }: QuickActionProps) {
 }
 
 async function loadHome(ctx: FamilyContext | null): Promise<HomeData> {
-  //console.log("home ctx:", ctx?.family?.familyId, ctx?.access?.accessRole, ctx?.ownMember?.memberId);
-
   if (!ctx) return EMPTY;
   const { family, access, ownMember } = ctx;
   const familyId = family.familyId;
@@ -130,12 +93,14 @@ async function loadHome(ctx: FamilyContext | null): Promise<HomeData> {
   if (!isCaregiver && !ownId) return EMPTY;
 
   // Dependents may only read their own data (security rules), so they use the single-member queries.
-  const [members, medications, appointments] = await Promise.all([
+  const [members, medications, appointments, suggestions] = await Promise.all([
     isCaregiver ? getFamilyMembers(familyId) : Promise.resolve(ownMember ? [ownMember] : []),
     isCaregiver
       ? getMedicationsForFamily(familyId, "active")
       : getMedicationsForMember(familyId, ownId as string, "active"),
     getTodaysAppointments(familyId, isCaregiver ? undefined : ownId),
+    // A failed suggestion lookup must never hide the rest of the home screen.
+    fetchSuggestions(familyId, isCaregiver ? undefined : [ownId as string]).catch(() => [] as Suggestion[]),
   ]);
 
   // Medications with no dose history cannot have logs, so skip their query.
@@ -152,7 +117,12 @@ async function loadHome(ctx: FamilyContext | null): Promise<HomeData> {
   const today: HomeItem[] = [];
 
   medications.forEach((med, index) => {
+    const createdAt = med.createdAt.toMillis();
     for (const time of dosesScheduledToday(med, now)) {
+      // A dose from before the medication was added was never really due. The Cloud Function
+      // and the Notifications screen skip these too, so Home must agree with them.
+      if (time.getTime() < createdAt) continue;
+
       const log = logsPerMedication[index].find((l) => l.scheduledTime.toMillis() === time.getTime());
       if (log && log.status !== "missed") continue; // taken or skipped: nothing to show
 
@@ -189,15 +159,16 @@ async function loadHome(ctx: FamilyContext | null): Promise<HomeData> {
     return a.name.localeCompare(b.name);
   });
 
-  return { members: sortedMembers, attention, today };
+  const sortedSuggestions = [...suggestions].sort((a, b) => suggestionRank(a) - suggestionRank(b));
+
+  return { members: sortedMembers, attention, today, suggestions: sortedSuggestions };
 }
 
 export default function HomeScreen() {
   const router = useRouter();
-  //const toast = useToast();
   const { colors } = useTheme();
   const { familyContext } = useAuth();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  //const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const familyId = familyContext?.family.familyId;
   const ownId = familyContext?.ownMember?.memberId;
@@ -210,23 +181,28 @@ export default function HomeScreen() {
   ]);
 
   const home = data ?? EMPTY;
+  const { selectedId, toggle } = useMemberFilter(home.members);
   const visible = <T extends { memberId: string }>(items: T[]) =>
     selectedId ? items.filter((i) => i.memberId === selectedId) : items;
 
   const attention = visible(home.attention);
   const today = visible(home.today);
-  const shownSuggestions = visible(suggestions);
+  const allSuggestions = visible(home.suggestions);
+  const shownSuggestions = allSuggestions.slice(0, MAX_HOME_SUGGESTIONS);
+  const moreSuggestions = allSuggestions.length - shownSuggestions.length;
 
   const selectedMember = home.members.find((m) => m.memberId === selectedId);
 
   /** Caregivers see whose item it is; dependents only ever see their own, so no label. */
   function withWho(memberId: string, text: string): string {
     if (!isCaregiver) return text;
-    const who = memberId === ownId ? "You" : firstName(home.members.find((m) => m.memberId === memberId)?.name ?? "Family member");
-    return `${who} — ${text}`;
+    const who =
+      memberId === ownId
+        ? "You"
+        : firstName(home.members.find((m) => m.memberId === memberId)?.name ?? "Family member");
+    return `${who} · ${text}`;
   }
 
-  //const comingSoon = () => toast.show("This is coming soon.", "info");
   // Caregivers: with one person selected the add forms open with "For" pre-filled.
   // Dependents: the forms always use their own profile.
   const addParams = isCaregiver && selectedId ? { memberId: selectedId } : {};
@@ -239,7 +215,7 @@ export default function HomeScreen() {
             <MemberSelector
               members={home.members}
               selectedId={selectedId}
-              onSelect={(id) => setSelectedId(id === selectedId ? null : id)}
+              onSelect={toggle}
               ownMemberId={ownId}
             />
           </View>
@@ -297,7 +273,7 @@ export default function HomeScreen() {
                   key={item.key}
                   tone="alert"
                   icon="medkit-outline"
-                  title={`Missed · ${formatTime(item.time)}`}
+                  title={`Missed · ${formatTimeOfDay(item.time)}`}
                   subtitle={withWho(item.memberId, item.text)}
                   onPress={() => router.push("/medication")}
                   accessibilityHint="Opens Medication"
@@ -311,13 +287,15 @@ export default function HomeScreen() {
               Today
             </AppText>
             {today.length === 0 ? (
-              <AppText color="textSecondary">Nothing else is scheduled for today.</AppText>
+              <AppText color="textSecondary">
+                {attention.length > 0 ? "Nothing else is scheduled for today." : "Nothing is scheduled for today."}
+              </AppText>
             ) : (
               today.map((item) => (
                 <ScheduleCard
                   key={item.key}
                   icon={item.kind === "dose" ? "medkit-outline" : "calendar-outline"}
-                  title={formatTime(item.time)}
+                  title={formatTimeOfDay(item.time)}
                   subtitle={withWho(item.memberId, item.text)}
                   onPress={() => router.push(item.kind === "dose" ? "/medication" : "/appointment")}
                   accessibilityHint={item.kind === "dose" ? "Opens Medication" : "Opens Appointment"}
@@ -334,7 +312,7 @@ export default function HomeScreen() {
                 </AppText>
                 <View style={styles.headerRow}>
                   <Ionicons
-                    name="sparkles-outline"
+                    name="rocket-outline"
                     size={iconSize.sm}
                     color={colors.aiBadge}
                     accessibilityElementsHidden
@@ -348,13 +326,33 @@ export default function HomeScreen() {
               {shownSuggestions.map((s) => (
                 <ScheduleCard
                   key={s.key}
-                  icon="calendar-outline"
-                  title={s.when}
-                  subtitle={withWho(s.memberId, s.text)}
+                  icon={s.type === "vaccination" ? "medkit-outline" : "calendar-outline"}
+                  title={withWho(s.memberId, s.title)}
+                  subtitle={s.when === "Due now" ? undefined : s.when}
                   onPress={() => router.push("/appointment")}
-                  accessibilityHint="AI-assisted suggestion. Opens Appointment"
+                  accessibilityHint="AI-assisted suggestion. Opens Appointment, where you can accept or dismiss it"
                 />
               ))}
+              {moreSuggestions > 0 && (
+                <Button
+                  label={`See ${moreSuggestions} more in Appointments`}
+                  variant="text"
+                  onPress={() => router.push("/appointment")}
+                />
+              )}
+              <View style={styles.headerRow}>
+                <Ionicons
+                  name="warning-outline"
+                  size={iconSize.sm}
+                  color={colors.warning}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                />
+                <AppText variant="caption" color="warning" style={styles.flex}>
+                  Suggestions are general information, not medical advice. Consult a doctor for guidance specific to
+                  your condition.
+                </AppText>
+              </View>
             </View>
           )}
 
@@ -362,19 +360,6 @@ export default function HomeScreen() {
             <AppText variant="label" header>
               Quick actions
             </AppText>
-
-            {/* <View style={styles.actions}>
-              <View style={styles.action}>
-                <Button label="Add medication" variant="secondary" icon="medkit-outline" onPress={() => router.push("/medication-form")} />
-              </View>
-              <View style={styles.action}>
-                <Button label="Add appointment" variant="secondary" icon="calendar-outline" onPress={() => router.push("/appointment-form")} />
-              </View>
-              <View style={styles.action}>
-                <Button label="Add reading" variant="secondary" icon="heart-outline" onPress={() => router.push("/health-form")} />
-              </View>
-            </View>
-          </View> */}
             <View style={styles.actions}>
               <QuickAction
                 label="Add medication"
@@ -402,6 +387,7 @@ export default function HomeScreen() {
 const CIRCLE = 56; // matches an Avatar (48) plus the selector's ring
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   people: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
   peopleStrip: { flex: 1 },
   addTile: {

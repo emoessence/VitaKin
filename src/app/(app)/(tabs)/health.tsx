@@ -7,6 +7,7 @@ import { MemberSelector } from "@/components/MemberSelector";
 import { Screen } from "@/components/Screen";
 import { borderWidth, iconSize, layout, radius, spacing } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
+import { useMemberFilter } from "@/context/MemberFilterContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
 import { FamilyContext, getFamilyMembers } from "@/services/familyService";
@@ -16,15 +17,14 @@ import type { HealthRecord } from "@/types/HealthRecord";
 import { firstName } from "@/utils/family";
 import {
   classifyReading,
+  DIRECTION_ICON,
   formatReading,
   formatReadingTime,
   INDICATOR_LABELS,
-  INDICATOR_ORDER,
-  ReadingDirection,
+  INDICATOR_ORDER
 } from "@/utils/health";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 interface HealthData {
@@ -34,12 +34,6 @@ interface HealthData {
 }
 
 const EMPTY: HealthData = { members: [], readings: [] };
-
-const DIRECTION_ICON: Record<ReadingDirection, keyof typeof Ionicons.glyphMap> = {
-  up: "arrow-up",
-  down: "arrow-down",
-  steady: "arrow-forward",
-};
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -157,7 +151,7 @@ export default function HealthScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const { familyContext } = useAuth();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  //const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const familyId = familyContext?.family.familyId;
   const ownId = familyContext?.ownMember?.memberId;
@@ -170,6 +164,7 @@ export default function HealthScreen() {
   ]);
 
   const health = data ?? EMPTY;
+  const { selectedId, toggle } = useMemberFilter(health.members);
   const selectedMember = health.members.find((m) => m.memberId === selectedId);
   const memberIndex = (memberId: string) => health.members.findIndex((m) => m.memberId === memberId);
 
@@ -208,7 +203,7 @@ export default function HealthScreen() {
           <MemberSelector
             members={health.members}
             selectedId={selectedId}
-            onSelect={(id) => setSelectedId(id === selectedId ? null : id)}
+            onSelect={toggle}
             ownMemberId={ownId}
           />
         )}

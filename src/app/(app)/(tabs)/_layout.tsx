@@ -28,19 +28,29 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
+  const HEADER_ICON_BASE = 36;
+  const HEADER_ICON_MAX = 48;
+
+  const scale = (type.body.fontSize ?? 16) / 16;
+  const headerIcon = Math.min(Math.round(HEADER_ICON_BASE * scale), HEADER_ICON_MAX);
+  const headerButtonSize = Math.max(touchTarget.min + 8, headerIcon + 16); // at least 56
+
   const headerButton = (icon: IconName, label: string, href: "/notifications" | "/profile") => (
     <Pressable
       onPress={() => router.push(href)}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={{
-        width: touchTarget.min,
-        height: touchTarget.min,
+      hitSlop={touchTarget.hitSlop}
+      style={({ pressed }) => ({
+        width: headerButtonSize,
+        height: headerButtonSize,
+        borderRadius: headerButtonSize / 2,
         alignItems: "center",
         justifyContent: "center",
-      }}
+        backgroundColor: pressed ? colors.primarySoft : "transparent",
+      })}
     >
-      <Ionicons name={icon} size={iconSize.lg} color={colors.textPrimary} />
+      <Ionicons name={icon} size={headerIcon} color={colors.textPrimary} />
     </Pressable>
   );
 

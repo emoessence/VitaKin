@@ -2,12 +2,15 @@
 import { AppText } from "@/components/AppText";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
+import { Card } from "@/components/Card";
 import { CardDetail, CardTag, ItemCard } from "@/components/ItemCard";
+import { ListRow } from "@/components/ListRow";
 import { MemberSelector } from "@/components/MemberSelector";
 import { Screen } from "@/components/Screen";
 import { useToast } from "@/components/Toast";
 import { borderWidth, iconSize, layout, radius, spacing } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
+import { useMemberFilter } from "@/context/MemberFilterContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
 import { FamilyContext, getFamilyMembers } from "@/services/familyService";
@@ -17,28 +20,20 @@ import {
   getMedicationsForMember,
   recordDose,
 } from "@/services/medicationService";
-//import { deleteRemindersForEntity } from "@/services/reminderService";
 import type { FamilyMember } from "@/types/FamilyMember";
 import type { Medication, MedicationDoseLog } from "@/types/Medication";
 import { firstName } from "@/utils/family";
-import { describeMedicationLine, dosesScheduledToday, medicationTitle, MISSED_GRACE_MS } from "@/utils/medication";
+import { describeMedicationLine, describeSchedule, dosesScheduledToday, medicationTitle, MISSED_GRACE_MS } from "@/utils/medication";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
+
 /** A dose counts as "due now" from this long before its scheduled time until it becomes missed. */
 const DUE_WINDOW_MS = 60 * 60 * 1000;
 
 type ListStatus = "due" | "missed" | "upcoming" | "taken";
-
-/**
- * A dose with no "taken" / "skipped" log becomes "missed" this long after its scheduled time.
- * Same value as the Home screen and the missed-dose Cloud Function (FR8).
- */
-//const MISSED_GRACE_MS = 30 * 60 * 1000;
-
-//type ListStatus = "missed" | "upcoming" | "taken";
 
 interface DoseItem {
   key: string;
@@ -55,9 +50,10 @@ interface MedicationData {
   due: DoseItem[];
   upcoming: DoseItem[];
   taken: DoseItem[];
+  all: Medication[];
 }
 
-const EMPTY: MedicationData = { members: [], hasMedications: false, due: [], missed: [], upcoming: [], taken: [] };
+const EMPTY: MedicationData = { members: [], hasMedications: false, due: [], missed: [], upcoming: [], taken: [], all: [] };
 
 function formatTime(date: Date): string {
   return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -125,7 +121,7 @@ async function loadMedication(ctx: FamilyContext | null): Promise<MedicationData
     return a.name.localeCompare(b.name);
   });
 
-  return { members: sortedMembers, hasMedications: medications.length > 0, due, missed, upcoming, taken };
+  return { members: sortedMembers, hasMedications: medications.length > 0, due, missed, upcoming, taken, all: medications };
 }
 
 /* interface DoseCardProps {
@@ -203,7 +199,7 @@ export default function MedicationScreen() {
   const toast = useToast();
   const { colors } = useTheme();
   const { familyContext } = useAuth();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  //const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   //const [stopTarget, setStopTarget] = useState<Medication | null>(null);
   //const [stopping, setStopping] = useState(false);
@@ -219,6 +215,7 @@ export default function MedicationScreen() {
   ]);
 
   const med = data ?? EMPTY;
+  const { selectedId, toggle } = useMemberFilter(med.members);
   const visible = (items: DoseItem[]) =>
     selectedId ? items.filter((i) => i.medication.memberId === selectedId) : items;
   const missed = visible(med.missed);
@@ -226,6 +223,9 @@ export default function MedicationScreen() {
   const upcoming = visible(med.upcoming);
   const taken = visible(med.taken);
   const selectedMember = med.members.find((m) => m.memberId === selectedId);
+  
+// in MedicationScreen, after `const taken = visible(med.taken);`
+const allMeds = selectedId ? med.all.filter((m) => m.memberId === selectedId) : med.all;
 
   // Adding while one member is selected pre-fills "For" with that member.
   const openAdd = () =>
@@ -389,7 +389,7 @@ export default function MedicationScreen() {
           <MemberSelector
             members={med.members}
             selectedId={selectedId}
-            onSelect={(id) => setSelectedId(id === selectedId ? null : id)}
+            onSelect={toggle}
             ownMemberId={ownId}
           />
         )}
@@ -422,6 +422,32 @@ export default function MedicationScreen() {
               </AppText>
             )}
 
+{allMeds.length > 0 && (
+  <View style={styles.section}>
+    <AppText variant="label" header>
+      All active medications
+    </AppText>
+    {allMeds.map((m) => {
+      const who = isCaregiver
+        ? m.memberId === ownId
+          ? "You"
+          : firstName(med.members.find((x) => x.memberId === m.memberId)?.name ?? "Family member")
+        : undefined;
+      return (
+        <Card key={m.medicationId} padded={false}>
+          <ListRow
+            label={medicationTitle(m)}
+            subtitle={[who, m.dosage, describeSchedule(m.schedule)].filter(Boolean).join(" · ")}
+            onPress={() =>
+              router.push({ pathname: "/medication/[medicationId]", params: { medicationId: m.medicationId } })
+            }
+            accessibilityHint="Opens medication details"
+          />
+        </Card>
+      );
+    })}
+  </View>
+)}
             {/* Keeps the last card clear of the add button. */}
             <View style={styles.fabSpace} />
           </>
