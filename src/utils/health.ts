@@ -1,13 +1,14 @@
 //src/utils/health.ts
 import type { ChartPeriod } from "@/services/healthService";
 import type {
-    BloodGlucoseRecord,
-    BloodPressureRecord,
-    HealthIndicatorType,
-    HealthRecord,
-    HeartRateRecord,
+  BloodGlucoseRecord,
+  BloodPressureRecord,
+  HealthIndicatorType,
+  HealthRecord,
+  HeartRateRecord,
 } from "@/types/HealthRecord";
 import { formatDayLabel, formatTimeOfDay } from "@/utils/date";
+import { Ionicons } from "@expo/vector-icons";
 
 /** Order used on the Health tab (matches the Figma cards). */
 export const INDICATOR_ORDER: HealthIndicatorType[] = ["bloodPressure", "bloodGlucose", "heartRate"];
@@ -23,6 +24,12 @@ export const PERIOD_OPTIONS: { value: ChartPeriod; label: string }[] = [
   { value: "30d", label: "30 days" },
   { value: "3m", label: "3 months" },
 ];
+
+export const DIRECTION_ICON: Record<ReadingDirection, keyof typeof Ionicons.glyphMap> = {
+  up: "arrow-up",
+  down: "arrow-down",
+  steady: "arrow-forward",
+};
 
 export function periodLabel(period: ChartPeriod): string {
   return PERIOD_OPTIONS.find((o) => o.value === period)?.label ?? period;
@@ -168,4 +175,109 @@ export function averageReading(records: HealthRecord[]): string | null {
   const unit = newest.unit;
   const avg = mean(records.filter(isGlucose).map((r) => glucoseIn(r, unit)));
   return `${unit === "mmol/L" ? avg.toFixed(1) : Math.round(avg)} ${unit}`;
+}
+
+// ----------------------------------------------------------------------
+// Trend (FR13). Compares the newer half of the readings with the older half.
+// ----------------------------------------------------------------------
+
+export interface ReadingTrend {
+  direction: ReadingDirection;
+  /** "Trending up" / "Trending down" / "Holding steady" */
+  note: string;
+  /** e.g. "Systolic +8 mmHg compared with earlier readings" */
+  detail: string;
+  readingCount: number;
+}
+
+/** Fewer readings than this say nothing useful about a trend. */
+export const MIN_READINGS_FOR_TREND = 7;
+
+interface TrendMetric {
+  label: string;
+  unit: string;
+  /** Smallest average change that counts as "not steady". */
+  threshold: number;
+  decimals: number;
+  older: number[];
+  newer: number[];
+}
+
+const TREND_NOTE: Record<ReadingDirection, string> = {
+  up: "Trending up",
+  down: "Trending down",
+  steady: "Holding steady",
+};
+
+/**
+ * Direction of the readings over the chosen period. Records are passed newest first,
+ * as getHealthRecords returns them. Returns null when there are too few readings.
+ *
+ * The oldest half and the newest half (the middle reading is ignored when the count
+ * is odd) are averaged and compared. A change smaller than the indicator's threshold
+ * counts as steady. Blood pressure is judged on whichever of systolic or diastolic moved more.
+ * It says which way the numbers are moving, not whether that is good or bad.
+ */
+export function readingTrend(records: HealthRecord[]): ReadingTrend | null {
+  if (records.length < MIN_READINGS_FOR_TREND) return null;
+
+  const ordered = [...records].sort(oldestFirst);
+  const half = Math.floor(ordered.length / 2);
+  const olderRecs = ordered.slice(0, half);
+  const newerRecs = ordered.slice(ordered.length - half);
+  const newest = records[0];
+
+  let metrics: TrendMetric[];
+  if (newest.type === "bloodPressure") {
+    const older = olderRecs.filter(isBP);
+    const newer = newerRecs.filter(isBP);
+    metrics = [
+      { label: "Systolic", unit: "mmHg", threshold: 5, decimals: 0, older: older.map((r) => r.systolic), newer: newer.map((r) => r.systolic) },
+      { label: "Diastolic", unit: "mmHg", threshold: 3, decimals: 0, older: older.map((r) => r.diastolic), newer: newer.map((r) => r.diastolic) },
+    ];
+  } else if (newest.type === "heartRate") {
+    metrics = [
+      {
+        label: INDICATOR_LABELS.heartRate,
+        unit: "bpm",
+        threshold: 5,
+        decimals: 0,
+        older: olderRecs.filter(isHR).map((r) => r.value),
+        newer: newerRecs.filter(isHR).map((r) => r.value),
+      },
+    ];
+  } else {
+    // Glucose can be logged in either unit, so compare everything in the newest reading's unit.
+    const unit = newest.unit;
+    metrics = [
+      {
+        label: INDICATOR_LABELS.bloodGlucose,
+        unit,
+        threshold: unit === "mmol/L" ? 0.5 : 9,
+        decimals: unit === "mmol/L" ? 1 : 0,
+        older: olderRecs.filter(isGlucose).map((r) => glucoseIn(r, unit)),
+        newer: newerRecs.filter(isGlucose).map((r) => glucoseIn(r, unit)),
+      },
+    ];
+  }
+
+  // Pick the metric that moved the most relative to its own threshold.
+  let best: { metric: TrendMetric; delta: number; score: number } | null = null;
+  for (const metric of metrics) {
+    if (metric.older.length === 0 || metric.newer.length === 0) continue;
+    const delta = mean(metric.newer) - mean(metric.older);
+    const score = Math.abs(delta) / metric.threshold;
+    if (!best || score > best.score) best = { metric, delta, score };
+  }
+  if (!best) return null;
+
+  const { metric, delta, score } = best;
+  const direction: ReadingDirection = score < 1 ? "steady" : delta > 0 ? "up" : "down";
+
+  const detail =
+    direction === "steady"
+      ? "Little change compared with earlier readings"
+      : `${metric.label} ${delta > 0 ? "+" : "-"}${Math.abs(delta).toFixed(metric.decimals)} ${metric.unit} compared with earlier readings`;
+
+  return { direction, note: TREND_NOTE[direction], detail, readingCount: records.length };
 }

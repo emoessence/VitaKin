@@ -22,13 +22,14 @@ import {
   chartSeries,
   chartUnit,
   classifyReading,
+  DIRECTION_ICON,
   formatReading,
   formatReadingTime,
   INDICATOR_LABELS,
   INDICATOR_ORDER,
   PERIOD_OPTIONS,
   periodLabel,
-  ReadingDirection,
+  readingTrend
 } from "@/utils/health";
 import { Ionicons } from "@expo/vector-icons";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -36,12 +37,6 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 const RECENT_LIMIT = 10;
-
-const DIRECTION_ICON: Record<ReadingDirection, keyof typeof Ionicons.glyphMap> = {
-  up: "arrow-up",
-  down: "arrow-down",
-  steady: "arrow-forward",
-};
 
 /** Segmented control from the Figma. Selected = lavender fill + dark border + bold label (not colour alone). */
 function PeriodTabs({ value, onChange }: { value: ChartPeriod; onChange: (p: ChartPeriod) => void }) {
@@ -107,6 +102,8 @@ export default function HealthDetailScreen() {
   const attention = latestStatus?.level === "attention";
   const tone = attention ? colors.warning : colors.success;
   const average = averageReading(records);
+  const trend = readingTrend(records);
+
   const label = type ? INDICATOR_LABELS[type] : "";
   const canManage = isCaregiver || memberId === ownMember?.memberId;
   const editable = !!latest && canManage && isRecordEditable(latest);
@@ -221,6 +218,23 @@ export default function HealthDetailScreen() {
                   <View style={styles.cardBody} accessible accessibilityLabel={`Average over ${periodLabel(period)}, ${average}`}>
                     <AppText variant="label">{`Average (${periodLabel(period)})`}</AppText>
                     <AppText variant="bodyLarge">{average}</AppText>
+                  </View>
+                </Card>
+              )}
+
+              {trend && (
+                <Card>
+                  <View
+                    style={styles.cardBody}
+                    accessible
+                    accessibilityLabel={`Trend over ${periodLabel(period)}, ${trend.note}. ${trend.detail}`}
+                  >
+                    <AppText variant="label">{`Trend (${periodLabel(period)})`}</AppText>
+                    <View style={styles.row}>
+                      <Ionicons name={DIRECTION_ICON[trend.direction]} size={iconSize.md} color={colors.textPrimary} />
+                      <AppText variant="bodyLarge">{trend.note}</AppText>
+                    </View>
+                    <AppText variant="caption" color="textSecondary">{trend.detail}</AppText>
                   </View>
                 </Card>
               )}
