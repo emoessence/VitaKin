@@ -16,6 +16,19 @@ export interface Suggestion {
   title: string;
   type: AppointmentType;
   source: string;
+  reason?: string;
+}
+
+export interface SuggestionExplanation {
+  found: boolean;
+  purpose?: string;
+  whatToExpect?: string[];
+  infoSource?: string;
+  infoUrl?: string;
+  facts: string[];
+  source: string;
+  sourceUrl: string;
+  disabled?: boolean;
 }
 
 /** FR10. Pass memberIds to limit; dependents only ever get their own. Returns [] if the kill-switch is on. */
@@ -44,4 +57,16 @@ export async function dismissSuggestion(
     { ok: boolean }
   >(functions, "dismissSuggestion");
   await fn({ familyId, memberId, guidelineId, doseNumber, reason });
+}
+
+export async function fetchSuggestionExplanation(
+  familyId: string,
+  guidelineId: string,
+  doseNumber = 0
+): Promise<SuggestionExplanation> {
+  const fn = httpsCallable<
+    { familyId: string; guidelineId: string; doseNumber: number },
+    SuggestionExplanation
+  >(functions, "explainSuggestion");
+  return (await fn({ familyId, guidelineId, doseNumber })).data;
 }

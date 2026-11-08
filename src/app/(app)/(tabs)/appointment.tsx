@@ -39,9 +39,10 @@ interface AppointmentData {
   today: AppointmentItem[];
   upcoming: AppointmentItem[];
   suggestions: Suggestion[];
+  past: AppointmentItem[];
 }
 
-const EMPTY: AppointmentData = { members: [], hasAppointments: false, today: [], upcoming: [], suggestions: [] };
+const EMPTY: AppointmentData = { members: [], hasAppointments: false, today: [], upcoming: [], suggestions: [], past: [] };
 
 async function loadAppointments(ctx: FamilyContext | null): Promise<AppointmentData> {
   if (!ctx) return EMPTY;
@@ -81,10 +82,12 @@ async function loadAppointments(ctx: FamilyContext | null): Promise<AppointmentD
 
   const today: AppointmentItem[] = [];
   const upcoming: AppointmentItem[] = [];
+  const past: AppointmentItem[] = [];
   for (const item of items) {
     const at = item.appointment.scheduledAt.toMillis();
     if (at >= tomorrow.getTime()) upcoming.push(item);
     else if (at >= dayStart.getTime()) today.push(item);
+    else past.push(item);
   }
 
   // Own profile last, like the Figma strip (Mum, Dad, Sister, Me).
@@ -94,7 +97,7 @@ async function loadAppointments(ctx: FamilyContext | null): Promise<AppointmentD
     return a.name.localeCompare(b.name);
   });
 
-  return { members: sortedMembers, hasAppointments: items.length > 0, today, upcoming, suggestions };
+  return { members: sortedMembers, hasAppointments: items.length > 0, today, upcoming, suggestions, past };
 }
 
 /** "14 Oct" / "Thu" for the chip; the year is added only when it is not the current one. */
@@ -106,9 +109,6 @@ function dateChip(date: Date, now: Date = new Date()): string[] {
   if (date.getFullYear() !== now.getFullYear()) lines.push(String(date.getFullYear()));
   return lines;
 }
-
-/** "for Sister" / "for you". Undefined for dependents, who only ever see their own items. */
-const forWhom = (label?: string) => (label ? (label === "You" ? "for you" : `for ${label}`) : undefined);
 
 interface AppointmentCardProps {
   item: AppointmentItem;
@@ -159,53 +159,35 @@ interface SuggestionCardProps {
   suggestion: Suggestion;
   member?: FamilyMember;
   memberLabel?: string;
-  onAccept: () => void;
-  onDismiss: () => void;
-  /** Vaccine doses only: it was given before the app was used. */
-  onAlreadyGiven: () => void;
+  onOpen: () => void;
 }
 
 /** One AI suggestion. Not tappable; the Dismiss / Accept buttons are the actions. */
-function SuggestionCard({ suggestion, member, memberLabel, onAccept, onDismiss, onAlreadyGiven }: SuggestionCardProps) {
+function SuggestionCard({ suggestion, member, memberLabel, onOpen }: SuggestionCardProps) {
   return (
     <ItemCard
       member={member}
       memberLabel={memberLabel}
       title={suggestion.title}
-      meta={<CardDetail icon="information-circle-outline" text={`Source: ${suggestion.source}`} />}
-      spoken={[memberLabel, "AI-assisted suggestion", suggestion.when, suggestion.title, `Source: ${suggestion.source}`]
+      meta={
+        <>
+          {suggestion.reason ? <CardDetail icon="person-outline" text={suggestion.reason} /> : null}
+          <CardDetail icon="information-circle-outline" text={`Source: ${suggestion.source}`} />
+        </>
+      }
+      spoken={[memberLabel, "AI-assisted suggestion", suggestion.title, `Source: ${suggestion.source}`]
         .filter(Boolean)
         .join(", ")}
+      accessibilityHint="Opens suggestion details"
+      onOpen={onOpen}
       footer={
-        <View style={styles.stack}>
-          <View style={styles.actions}>
-            <View style={styles.flex}>
-              <Button
-                label="Accept"
-                variant="secondary"
-                onPress={onAccept}
-                accessibilityHint={`Adds ${suggestion.title} as an appointment`}
-              />
-            </View>
-            <View style={styles.flex}>
-              <Button
-                label="Dismiss"
-                variant="secondary"
-                tone="danger"
-                onPress={onDismiss}
-                accessibilityHint="Hides this suggestion"
-              />
-            </View>
-          </View>
-          {suggestion.doseNumber > 0 && (
-            <Button
-              label="Already given"
-              variant="text"
-              onPress={onAlreadyGiven}
-              accessibilityHint="Records that this dose was already given and moves to the next dose"
-            />
-          )}
-          </View>
+        <Button
+          label="View details"
+          variant="secondary"
+          shape="rounded"
+          onPress={onOpen}
+          accessibilityHint="Shows why this was suggested, with options to accept or dismiss it"
+        />
       }
       />
     );
@@ -235,6 +217,7 @@ export default function AppointmentScreen() {
     selectedId ? items.filter((i) => memberOf(i) === selectedId) : items;
   const today = forSelected(appts.today, (i) => i.appointment.memberId);
   const upcoming = forSelected(appts.upcoming, (i) => i.appointment.memberId);
+  const past = forSelected(appts.past, (i) => i.appointment.memberId);
   const shownSuggestions = forSelected(appts.suggestions, (s) => s.memberId);
   const selectedMember = appts.members.find((m) => m.memberId === selectedId);
 
@@ -257,6 +240,21 @@ export default function AppointmentScreen() {
         doseNumber: String(s.doseNumber),
       },
     });
+
+  const openSuggestion = (s: Suggestion) =>
+    router.push({
+      pathname: "/suggestion-detail",
+      params: {
+        memberId: s.memberId,
+        guidelineId: s.guidelineId,
+        doseNumber: String(s.doseNumber),
+        title: s.title,
+        //when: s.when,
+        type: s.type,
+        source: s.source,
+        reason: s.reason ?? "",
+      },
+  });
 
   /** Saved on the server, so the suggestion stays hidden after a reload. */
   async function handleDismiss(s: Suggestion) {
@@ -318,7 +316,8 @@ export default function AppointmentScreen() {
     );
   }
 
-  const nothingToShow = today.length + upcoming.length === 0;
+  //const nothingToShow = today.length + upcoming.length === 0;
+  const nothingToShow = past.length + today.length + upcoming.length === 0;
 
   return (
     <View style={styles.root}>
@@ -385,9 +384,7 @@ export default function AppointmentScreen() {
                       suggestion={s}
                       member={who.member}
                       memberLabel={who.label}
-                      onAccept={() => acceptSuggestion(s)}
-                      onDismiss={() => handleDismiss(s)}
-                      onAlreadyGiven={() => handleAlreadyGiven(s)}
+                      onOpen={() => openSuggestion(s)}
                     />
                   );
                 })}
@@ -406,6 +403,8 @@ export default function AppointmentScreen() {
                 </View>
               </View>
             )}
+            
+            {renderSection("Past", past)}
 
             {/* Keeps the last card clear of the add button. */}
             <View style={styles.fabSpace} />

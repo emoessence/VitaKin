@@ -328,7 +328,7 @@ export default function HomeScreen() {
                   key={s.key}
                   icon={s.type === "vaccination" ? "medkit-outline" : "calendar-outline"}
                   title={withWho(s.memberId, s.title)}
-                  subtitle={s.when === "Due now" ? undefined : s.when}
+                  //subtitle={s.when === "Due now" ? undefined : s.when}
                   onPress={() => router.push("/appointment")}
                   accessibilityHint="AI-assisted suggestion. Opens Appointment, where you can accept or dismiss it"
                 />

@@ -6,10 +6,20 @@
       "kind": "series",
       "title": "BCG vaccine",
       "type": "vaccination",
-      "doses": [{ "dose": 1, "dueAge": { "months": 0 } }],
-      "catchUpUntilAge": { "years": 1 },
+      "doses": [
+        {
+          "dose": 1,
+          "dueAge": {
+            "months": 0
+          }
+        }
+      ],
+      "catchUpUntilAge": {
+        "years": 1
+      },
       "source": "MOH Malaysia National Immunisation Programme",
       "sourceUrl": "https://www.malaysia.gov.my/en/categories/health/babies-and-children/child-immunisation-programme",
+      "lookupTerm": "BCG vaccine",
       "verified": true
     },
     {
@@ -18,11 +28,19 @@
       "title": "Hepatitis B vaccine (Birth dose)",
       "type": "vaccination",
       "doses": [
-        { "dose": 1, "dueAge": { "months": 0 } }
+        {
+          "dose": 1,
+          "dueAge": {
+            "months": 0
+          }
+        }
       ],
-      "catchUpUntilAge": { "years": 1 },
+      "catchUpUntilAge": {
+        "years": 1
+      },
       "source": "MOH Malaysia National Immunisation Programme",
       "sourceUrl": "https://www.malaysia.gov.my/en/categories/health/babies-and-children/child-immunisation-programme",
+      "lookupTerm": "hepatitis B vaccine",
       "verified": true
     },
     {
@@ -31,14 +49,40 @@
       "title": "Hexavalent DTaP-IPV-Hib-HepB vaccine",
       "type": "vaccination",
       "doses": [
-        { "dose": 1, "dueAge": { "months": 2 } },
-        { "dose": 2, "dueAge": { "months": 3 }, "minIntervalDays": 28 },
-        { "dose": 3, "dueAge": { "months": 5 }, "minIntervalDays": 28 },
-        { "dose": 4, "dueAge": { "months": 18 }, "label": "booster dose" }
+        {
+          "dose": 1,
+          "dueAge": {
+            "months": 2
+          }
+        },
+        {
+          "dose": 2,
+          "dueAge": {
+            "months": 3
+          },
+          "minIntervalDays": 28
+        },
+        {
+          "dose": 3,
+          "dueAge": {
+            "months": 5
+          },
+          "minIntervalDays": 28
+        },
+        {
+          "dose": 4,
+          "dueAge": {
+            "months": 18
+          },
+          "label": "booster dose"
+        }
       ],
-      "catchUpUntilAge": { "years": 7 },
+      "catchUpUntilAge": {
+        "years": 7
+      },
       "source": "MOH Malaysia National Immunisation Programme",
       "sourceUrl": "https://www.malaysia.gov.my/en/categories/health/babies-and-children/child-immunisation-programme",
+      "lookupTerm": "diphtheria tetanus pertussis vaccine",
       "verified": true
     },
     {
@@ -47,13 +91,33 @@
       "title": "Pneumococcal Conjugate Vaccine (PCV)",
       "type": "vaccination",
       "doses": [
-        { "dose": 1, "dueAge": { "months": 4 } },
-        { "dose": 2, "dueAge": { "months": 6 }, "minIntervalDays": 56 },
-        { "dose": 3, "dueAge": { "months": 15 }, "label": "booster dose" }
+        {
+          "dose": 1,
+          "dueAge": {
+            "months": 4
+          }
+        },
+        {
+          "dose": 2,
+          "dueAge": {
+            "months": 6
+          },
+          "minIntervalDays": 56
+        },
+        {
+          "dose": 3,
+          "dueAge": {
+            "months": 15
+          },
+          "label": "booster dose"
+        }
       ],
-      "catchUpUntilAge": { "years": 5 },
+      "catchUpUntilAge": {
+        "years": 5
+      },
       "source": "MOH Malaysia National Immunisation Programme",
       "sourceUrl": "https://www.malaysia.gov.my/en/categories/health/babies-and-children/child-immunisation-programme",
+      "lookupTerm": "pneumococcal vaccine",
       "verified": true
     },
     {
@@ -62,12 +126,26 @@
       "title": "MMR vaccine",
       "type": "vaccination",
       "doses": [
-        { "dose": 1, "dueAge": { "months": 9 } },
-        { "dose": 2, "dueAge": { "months": 12 }, "minIntervalDays": 28 }
+        {
+          "dose": 1,
+          "dueAge": {
+            "months": 9
+          }
+        },
+        {
+          "dose": 2,
+          "dueAge": {
+            "months": 12
+          },
+          "minIntervalDays": 28
+        }
       ],
-      "catchUpUntilAge": { "years": 7 },
+      "catchUpUntilAge": {
+        "years": 7
+      },
       "source": "MOH Malaysia National Immunisation Programme",
       "sourceUrl": "https://www.malaysia.gov.my/en/categories/health/babies-and-children/child-immunisation-programme",
+      "lookupTerm": "MMR vaccine",
       "verified": true
     },
     {
@@ -76,11 +154,20 @@
       "title": "DT (Diphtheria and Tetanus) booster",
       "type": "vaccination",
       "doses": [
-        { "dose": 1, "dueAge": { "months": 84 }, "label": "Primary 1 booster" }
+        {
+          "dose": 1,
+          "dueAge": {
+            "months": 84
+          },
+          "label": "Primary 1 booster"
+        }
       ],
-      "catchUpUntilAge": { "years": 12 },
+      "catchUpUntilAge": {
+        "years": 12
+      },
       "source": "MOH Malaysia National Immunisation Programme",
       "sourceUrl": "https://www.malaysia.gov.my/en/categories/health/babies-and-children/child-immunisation-programme",
+      "lookupTerm": "tetanus diphtheria vaccine",
       "verified": true
     },
     {
@@ -88,13 +175,29 @@
       "kind": "series",
       "title": "Human Papillomavirus (HPV) vaccine",
       "type": "vaccination",
+      "appliesTo": "female",
       "doses": [
-        { "dose": 1, "dueAge": { "months": 156 } },
-        { "dose": 2, "dueAge": { "months": 162 }, "minIntervalDays": 168, "label": "Form 1 school programme (females)" }
+        {
+          "dose": 1,
+          "dueAge": {
+            "months": 156
+          }
+        },
+        {
+          "dose": 2,
+          "dueAge": {
+            "months": 162
+          },
+          "minIntervalDays": 168,
+          "label": "Form 1 school programme (females)"
+        }
       ],
-      "catchUpUntilAge": { "years": 18 },
+      "catchUpUntilAge": {
+        "years": 18
+      },
       "source": "MOH Malaysia National Immunisation Programme",
       "sourceUrl": "https://www.malaysia.gov.my/en/categories/health/babies-and-children/child-immunisation-programme",
+      "lookupTerm": "HPV vaccine",
       "verified": true
     },
     {
@@ -103,143 +206,300 @@
       "title": "Tetanus Toxoid (TT) booster",
       "type": "vaccination",
       "doses": [
-        { "dose": 1, "dueAge": { "months": 180 }, "label": "Form 3 booster" }
+        {
+          "dose": 1,
+          "dueAge": {
+            "months": 180
+          },
+          "label": "Form 3 booster"
+        }
       ],
-      "catchUpUntilAge": { "years": 18 },
+      "catchUpUntilAge": {
+        "years": 18
+      },
       "source": "MOH Malaysia National Immunisation Programme",
       "sourceUrl": "https://www.malaysia.gov.my/en/categories/health/babies-and-children/child-immunisation-programme",
+      "lookupTerm": "tetanus vaccine",
       "verified": true
     },
     {
       "id": "child-health-checkup-infancy",
+      "kind": "recurring",
       "title": "Infant growth & milestone check-up",
       "type": "appointment",
-      "minAgeMonths": 0,
-      "maxAgeMonths": 12,
       "repeatEveryMonths": 1,
       "source": "Ministry of Health Malaysia, Child Health Record Book (Buku Kesihatan Kanak-Kanak)",
       "sourceUrl": "https://www.malaysia.gov.my/en/categories/health/babies-and-children",
-      "verified": true
+      "lookupTerm": "infant and toddler health",
+      "verified": true,
+      "minAge": {
+        "months": 0
+      },
+      "maxAge": {
+        "months": 12
+      }
     },
     {
       "id": "child-health-checkup-toddler",
+      "kind": "recurring",
       "title": "Toddler growth & developmental check-up",
       "type": "appointment",
-      "minAgeMonths": 12,
-      "maxAgeMonths": 72,
       "repeatEveryMonths": 6,
       "source": "Ministry of Health Malaysia, Child Health Record Book (Buku Kesihatan Kanak-Kanak)",
       "sourceUrl": "https://www.malaysia.gov.my/en/categories/health/babies-and-children",
-      "verified": true
+      "lookupTerm": "infant and toddler health",
+      "verified": true,
+      "minAge": {
+        "months": 12
+      },
+      "maxAge": {
+        "months": 72
+      }
     },
     {
       "id": "dental-checkup-child",
+      "kind": "recurring",
       "title": "Paediatric dental check-up",
       "type": "appointment",
-      "minAgeMonths": 12,
-      "maxAgeMonths": 216,
       "repeatEveryMonths": 6,
       "source": "Ministry of Health Malaysia, Oral Health Programme",
       "sourceUrl": "https://hq.moh.gov.my/ohd/",
-      "verified": true
+      "lookupTerm": "children's dental health",
+      "verified": true,
+      "minAge": {
+        "months": 12
+      },
+      "maxAge": {
+        "months": 216
+      }
     },
     {
       "id": "dental-checkup-adult",
+      "kind": "recurring",
       "title": "Adult dental check-up",
       "type": "appointment",
-      "minAgeMonths": 216,
-      "maxAgeMonths": 1440,
       "repeatEveryMonths": 12,
       "source": "Ministry of Health Malaysia, Oral Health Programme",
       "sourceUrl": "https://hq.moh.gov.my/ohd/",
-      "verified": true
+      "lookupTerm": "dental health",
+      "verified": true,
+      "minAge": {
+        "months": 216
+      },
+      "maxAge": {
+        "months": 1440
+      }
     },
     {
       "id": "bp-check-adult",
+      "kind": "recurring",
       "title": "Blood pressure check-up",
       "type": "appointment",
-      "minAgeMonths": 216,
-      "maxAgeMonths": 1440,
       "repeatEveryMonths": 12,
       "source": "Malaysian CPG, Management of Hypertension (MOH)",
       "sourceUrl": "https://www.moh.gov.my/",
-      "verified": true
+      "lookupTerm": "high blood pressure",
+      "verified": true,
+      "minAge": {
+        "months": 216
+      },
+      "maxAge": {
+        "months": 1440
+      }
     },
     {
       "id": "diabetes-screening-adult",
+      "kind": "recurring",
       "title": "Diabetes screening (Blood glucose / HbA1c)",
       "type": "appointment",
-      "minAgeMonths": 360,
-      "maxAgeMonths": 1440,
       "repeatEveryMonths": 12,
       "source": "Malaysian CPG, Management of Type 2 Diabetes Mellitus & NHSI",
       "sourceUrl": "https://www.moh.gov.my/",
-      "verified": true
+      "lookupTerm": "diabetes tests",
+      "verified": true,
+      "minAge": {
+        "months": 360
+      },
+      "maxAge": {
+        "months": 1440
+      }
     },
     {
       "id": "cholesterol-screening-adult",
+      "kind": "recurring",
       "title": "Cholesterol screening (Lipid Profile)",
       "type": "appointment",
-      "minAgeMonths": 360,
-      "maxAgeMonths": 1440,
       "repeatEveryMonths": 12,
       "source": "Malaysian CPG, Management of Dyslipidaemia (MOH)",
       "sourceUrl": "https://www.moh.gov.my/",
-      "verified": true
+      "lookupTerm": "cholesterol",
+      "verified": true,
+      "minAge": {
+        "months": 360
+      },
+      "maxAge": {
+        "months": 1440
+      }
     },
     {
       "id": "cervical-cancer-hpv-dna",
+      "kind": "recurring",
       "title": "Cervical cancer screening (HPV DNA Test / Pap Smear)",
       "type": "appointment",
-      "minAgeMonths": 360,
-      "maxAgeMonths": 780,
+      "appliesTo": "female",
       "repeatEveryMonths": 60,
       "source": "Ministry of Health Malaysia & LPPKN Cervical Cancer Screening Guidelines",
       "sourceUrl": "https://www.moh.gov.my/",
-      "verified": true
+      "lookupTerm": "cervical cancer screening",
+      "verified": true,
+      "minAge": {
+        "months": 360
+      },
+      "maxAge": {
+        "months": 780
+      }
     },
     {
       "id": "breast-cancer-mammogram",
+      "kind": "recurring",
       "title": "Breast cancer screening (Mammogram)",
       "type": "appointment",
-      "minAgeMonths": 480,
-      "maxAgeMonths": 888,
+      "appliesTo": "female",
       "repeatEveryMonths": 24,
       "source": "Ministry of Health Malaysia & LPPKN Mammogram Screening Programme",
       "sourceUrl": "https://www.moh.gov.my/",
-      "verified": true
+      "lookupTerm": "mammography",
+      "verified": true,
+      "minAge": {
+        "months": 480
+      },
+      "maxAge": {
+        "months": 888
+      }
     },
     {
       "id": "colorectal-fit-adult",
+      "kind": "recurring",
       "title": "Colorectal cancer screening (FIT)",
       "type": "appointment",
-      "minAgeMonths": 600,
-      "maxAgeMonths": 900,
       "repeatEveryMonths": 24,
       "source": "Ministry of Health Malaysia Clinical Practice Guidelines, Colorectal Screening",
       "sourceUrl": "https://www.moh.gov.my/",
-      "verified": true
+      "lookupTerm": "colorectal cancer screening",
+      "verified": true,
+      "minAge": {
+        "months": 600
+      },
+      "maxAge": {
+        "months": 900
+      }
     },
     {
       "id": "influenza-vaccine-elderly",
+      "kind": "recurring",
       "title": "Annual Influenza vaccine (Seniors 65+)",
       "type": "vaccination",
-      "minAgeMonths": 780,
-      "maxAgeMonths": 1440,
       "repeatEveryMonths": 12,
       "source": "Ministry of Health Malaysia, Adult & Elderly Immunisation Guidelines",
       "sourceUrl": "https://www.moh.gov.my/",
-      "verified": true
+      "lookupTerm": "influenza vaccine",
+      "verified": true,
+      "minAge": {
+        "months": 780
+      },
+      "maxAge": {
+        "months": 1440
+      }
     },
     {
       "id": "pneumococcal-vaccine-elderly",
+      "kind": "recurring",
       "title": "Pneumococcal vaccine (Seniors 65+)",
       "type": "vaccination",
-      "minAgeMonths": 780,
-      "maxAgeMonths": 1440,
       "repeatEveryMonths": 60,
       "source": "Ministry of Health Malaysia, Adult & Elderly Immunisation Guidelines",
       "sourceUrl": "https://www.moh.gov.my/",
+      "lookupTerm": "pneumococcal vaccine",
+      "verified": true,
+      "minAge": {
+        "months": 780
+      },
+      "maxAge": {
+        "months": 1440
+      }
+    },
+    {
+      "id": "diabetes-screening-family-history",
+      "kind": "recurring",
+      "title": "Diabetes screening (Blood glucose / HbA1c)",
+      "type": "appointment",
+      "repeatEveryMonths": 12,
+      "minAge": {
+        "years": 18
+      },
+      "maxAge": {
+        "years": 120
+      },
+      "requiresFamilyHistory": [
+        "diabetes"
+      ],
+      "supersedes": [
+        "diabetes-screening-adult"
+      ],
+      "source": "Malaysian CPG, Management of Type 2 Diabetes Mellitus",
+      "sourceUrl": "https://www.moh.gov.my/",
+      "lookupTerm": "diabetes tests",
+      "verified": true
+    },
+    {
+      "id": "bp-check-personalised",
+      "kind": "recurring",
+      "title": "Blood pressure check-up",
+      "type": "appointment",
+      "repeatEveryMonths": 3,
+      "minAge": {
+        "years": 18
+      },
+      "maxAge": {
+        "years": 120
+      },
+      "requiresFamilyHistory": [
+        "hypertension"
+      ],
+      "requiresReadings": {
+        "type": "bloodPressure",
+        "minAttention": 3,
+        "withinDays": 30
+      },
+      "supersedes": [
+        "bp-check-adult"
+      ],
+      "source": "Malaysian CPG, Management of Hypertension (MOH)",
+      "sourceUrl": "https://www.moh.gov.my/",
+      "lookupTerm": "high blood pressure",
+      "verified": true
+    },
+    {
+      "id": "cholesterol-screening-family-history",
+      "kind": "recurring",
+      "title": "Cholesterol screening (Lipid Profile)",
+      "type": "appointment",
+      "repeatEveryMonths": 12,
+      "minAge": {
+        "years": 18
+      },
+      "maxAge": {
+        "years": 120
+      },
+      "requiresFamilyHistory": [
+        "heartDisease"
+      ],
+      "supersedes": [
+        "cholesterol-screening-adult"
+      ],
+      "source": "Malaysian CPG, Management of Dyslipidaemia (MOH)",
+      "sourceUrl": "https://www.moh.gov.my/",
+      "lookupTerm": "cholesterol",
       "verified": true
     }
   ]

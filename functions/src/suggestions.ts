@@ -1,6 +1,4 @@
 // functions/src/suggestions.ts
-// Hybrid suggestions (FR10): deterministic rules pick WHAT is recommended;
-// Gemini (optional) only rewords the titles. Requires "resolveJsonModule": true in tsconfig.
 import { GoogleGenAI } from "@google/genai";
 import { Timestamp } from "firebase-admin/firestore";
 import { defineSecret } from "firebase-functions/params";
@@ -12,9 +10,15 @@ const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
 
 // Dev only: set INCLUDE_UNVERIFIED=true in functions/.env.local to test with draft data.
 const INCLUDE_UNVERIFIED = process.env.INCLUDE_UNVERIFIED === "true";
-const MAX_PER_MEMBER = 5;
+const MAX_PER_MEMBER = 3;
 const DEFAULT_LEAD_DAYS = 30; // a dose appears this long before it is due
 const OVERDUE_AFTER_DAYS = 30;
+const READING_LOOKBACK_DAYS = 90; // how far back readings are loaded for personalised rules
+
+// Priority levels (lower = shown first).
+const RANK_OVERDUE = 0;
+const RANK_DUE_NOW = 1;
+const RANK_THIS_MONTH = 2;
 
 // ---------- guideline schema ----------
 
@@ -25,10 +29,42 @@ interface Age {
 }
 const toMonths = (a: Age) => (a.years ?? 0) * 12 + (a.months ?? 0);
 
+type Condition =
+  | "diabetes"
+  | "heartDisease"
+  | "hypertension"
+  | "cancer"
+  | "asthmaRespiratory"
+  | "allergies"
+  | "other";
+type ReadingType = "bloodPressure" | "heartRate" | "bloodGlucose";
+
+/** "At least N flagged readings of this type within the last D days." */
+interface ReadingTrigger {
+  type: ReadingType;
+  minAttention: number;
+  withinDays: number;
+}
+
 interface BaseGuideline {
   id: string;
   title: string;
   type: "appointment" | "vaccination";
+  /** Only suggest to members of this sex. Members with no sex or "unspecified" are never shown it. */
+  appliesTo?: "female" | "male";
+  /**
+   * Personalised rule (recurring only): suggested only when ANY listed condition is in the member's
+   * family health history, OR the readings trigger is met.
+   */
+  requiresFamilyHistory?: Condition[];
+  requiresReadings?: ReadingTrigger;
+  /** Guideline ids this rule replaces when it applies, so the person does not get both. */
+  supersedes?: string[];
+  /**
+   * Search term for the MedlinePlus health topic that explains this check-up or vaccine
+   * (e.g. "mammography", "MMR vaccine"). No term = no AI explanation.
+   */
+  lookupTerm?: string;
   source: string;
   sourceUrl: string;
   verified: boolean;
@@ -72,6 +108,8 @@ export interface SuggestionDto {
   title: string;
   type: "appointment" | "vaccination";
   source: string;
+  /** Why this was suggested to this person (personalised rules only). Fixed wording, not AI output. */
+  reason?: string;
 }
 
 // ---------- helpers ----------
@@ -90,7 +128,7 @@ function ageInMonths(dob: Date, now: Date): number {
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 
-interface MemberRow { id: string; dob: Date; linkedUserId?: string }
+interface MemberRow { id: string; dob: Date; linkedUserId?: string; sex?: string }
 interface ApptRow {
   memberId: string;
   status: string;
@@ -99,14 +137,92 @@ interface ApptRow {
   doseNumber?: number;
   at: Date;
 }
-interface Result { when: string; rank: number; title: string; doseNumber: number }
+interface Result { when: string; rank: number; title: string; doseNumber: number; reason?: string }
+
+// ---------- personalisation data ----------
+
+interface Personal {
+  /** memberId -> conditions recorded in family health history */
+  history: Map<string, Set<string>>;
+  /** `${memberId}_${type}` -> times (ms) of readings flagged as outside the usual range */
+  flagged: Map<string, number[]>;
+}
+
+const CONDITION_TEXT: Record<string, string> = {
+  diabetes: "diabetes",
+  heartDisease: "heart disease",
+  hypertension: "high blood pressure",
+  cancer: "cancer",
+  asthmaRespiratory: "asthma or respiratory conditions",
+  allergies: "allergies",
+};
+
+const READING_TEXT: Record<ReadingType, string> = {
+  bloodPressure: "blood pressure",
+  heartRate: "heart rate",
+  bloodGlucose: "blood glucose",
+};
+
+/** Keep in step with classifyReading() in src/utils/health.ts (anything but "normal"). */
+function needsAttention(r: FirebaseFirestore.DocumentData): boolean {
+  switch (r.type) {
+    case "bloodPressure":
+      return r.systolic >= 130 || r.diastolic >= 80 || r.systolic < 90 || r.diastolic < 60;
+    case "heartRate":
+      return r.value > 100 || r.value < 60;
+    case "bloodGlucose": {
+      const mmol = r.unit === "mmol/L" ? r.value : r.value / 18.016;
+      return mmol > 7.8 || mmol < 3.9;
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * Returns the reason a personalised rule applies to this member, or null if it does not.
+ * The rule decides; the wording is fixed (no AI), so it can never state something the data does not show.
+ */
+function personalReason(g: RecurringGuideline, m: MemberRow, p: Personal, now: Date): string | null {
+  const have = (g.requiresFamilyHistory ?? []).filter((c) => p.history.get(m.id)?.has(c));
+  if (have.length > 0) {
+    return `Family history includes ${have.map((c) => CONDITION_TEXT[c] ?? c).join(" and ")}.`;
+  }
+  const t = g.requiresReadings;
+  if (t) {
+    const since = now.getTime() - t.withinDays * DAY_MS;
+    const n = (p.flagged.get(`${m.id}_${t.type}`) ?? []).filter((x) => x >= since).length;
+    if (n >= t.minAttention) {
+      return `${n} recent ${READING_TEXT[t.type]} readings were outside the usual range.`;
+    }
+  }
+  return null;
+}
 
 // ---------- recurring check-ups ----------
 
-function evaluateRecurring(g: RecurringGuideline, m: MemberRow, appts: ApptRow[], now: Date): Result | null {
+function evaluateRecurring(
+  g: RecurringGuideline,
+  m: MemberRow,
+  appts: ApptRow[],
+  now: Date,
+  p: Personal
+): Result | null {
+  // Personalised rules only apply when their trigger is met.
+  let reason: string | undefined;
+  if (g.requiresFamilyHistory || g.requiresReadings) {
+    reason = personalReason(g, m, p, now) ?? undefined;
+    if (!reason) return null;
+  }
+
+  // A check-up booked under the general rule this one replaces still counts.
+  const ids = new Set([g.id, ...(g.supersedes ?? [])]);
   // guidelineId is reliable; the title fallback only catches manually typed matches.
   const mine = appts.filter(
-    (a) => a.memberId === m.id && a.status !== "cancelled" && (a.guidelineId === g.id || norm(a.title) === norm(g.title))
+    (a) =>
+      a.memberId === m.id &&
+      a.status !== "cancelled" &&
+      ((a.guidelineId && ids.has(a.guidelineId)) || norm(a.title) === norm(g.title))
   );
   if (mine.some((a) => a.status === "upcoming")) return null;
 
@@ -115,8 +231,10 @@ function evaluateRecurring(g: RecurringGuideline, m: MemberRow, appts: ApptRow[]
 
   const last = mine.filter((a) => a.status === "completed").sort((x, y) => y.at.getTime() - x.at.getTime())[0];
   const nextDue = last ? addMonths(last.at, g.repeatEveryMonths) : now;
-  if (nextDue <= now) return { when: "Due now", rank: 0, title: g.title, doseNumber: 0 };
-  if (nextDue.getTime() - now.getTime() <= 30 * DAY_MS) return { when: "This month", rank: 1, title: g.title, doseNumber: 0 };
+  if (nextDue <= now) return { when: "Due now", rank: RANK_DUE_NOW, title: g.title, doseNumber: 0, reason };
+  if (nextDue.getTime() - now.getTime() <= 30 * DAY_MS) {
+    return { when: "This month", rank: RANK_THIS_MONTH, title: g.title, doseNumber: 0, reason };
+  }
   return null;
 }
 
@@ -164,9 +282,11 @@ function evaluateSeries(
   const title =
     doses.length > 1 ? `${g.title} (${next.label ?? `dose ${next.dose} of ${doses.length}`})` : g.title;
 
-  if (now.getTime() > dueAt.getTime() + OVERDUE_AFTER_DAYS * DAY_MS) return { when: "Overdue", rank: 0, title, doseNumber: next.dose };
-  if (now >= dueAt) return { when: "Due now", rank: 0, title, doseNumber: next.dose };
-  return { when: "This month", rank: 1, title, doseNumber: next.dose };
+  if (now.getTime() > dueAt.getTime() + OVERDUE_AFTER_DAYS * DAY_MS) {
+    return { when: "Overdue", rank: RANK_OVERDUE, title, doseNumber: next.dose };
+  }
+  if (now >= dueAt) return { when: "Due now", rank: RANK_DUE_NOW, title, doseNumber: next.dose };
+  return { when: "This month", rank: RANK_THIS_MONTH, title, doseNumber: next.dose };
 }
 
 // ---------- access, switch, wording ----------
@@ -184,7 +304,10 @@ async function killSwitchOn(): Promise<boolean> {
   return snap.exists && snap.get("suggestionsEnabled") === false;
 }
 
-/** Optional: reword titles in one call. Sends titles only, never names, dates or IDs. */
+/**
+ * Optional: reword titles in one call. Sends titles only, never names, dates, IDs,
+ * family history, readings or the reason text.
+ */
 async function friendlyTitles(titles: string[]): Promise<string[]> {
   try {
     const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY.value() });
@@ -232,6 +355,7 @@ export const getSuggestions = onCall(
     let members: MemberRow[] = memSnap.docs.map((d) => ({
       id: d.id,
       dob: (d.get("dateOfBirth") as Timestamp).toDate(),
+      sex: d.get("sex"),
       linkedUserId: d.get("linkedUserId"),
     }));
     if (role === "dependent") members = members.filter((m) => m.linkedUserId === uid);
@@ -240,10 +364,29 @@ export const getSuggestions = onCall(
 
     console.log("suggestions", { uid, role, requested, memberCount: members.length });
 
-    const [apptSnap, dismissSnap] = await Promise.all([
+    const now = new Date();
+    // Personalisation data is optional: if it cannot be read (for example a missing index), the
+    // general suggestions must still work, so these two reads fail soft.
+    const soft = <T,>(label: string, p: Promise<T>) =>
+      p.catch((e) => {
+        console.error(`[Suggestions] ${label} unavailable, skipping personalisation`, e);
+        return null;
+      });
+    const [apptSnap, dismissSnap, historySnap, readingSnap] = await Promise.all([
       db.collection("appointments").where("familyId", "==", familyId).get(),
       db.collection("dismissedSuggestions").where("familyId", "==", familyId).get(),
+      soft("family history", db.collection("familyHealthHistory").where("familyId", "==", familyId).get()),
+      // Needs a composite index: healthRecords (familyId ASC, recordedAt ASC).
+      soft(
+        "health readings",
+        db
+          .collection("healthRecords")
+          .where("familyId", "==", familyId)
+          .where("recordedAt", ">=", Timestamp.fromMillis(now.getTime() - READING_LOOKBACK_DAYS * DAY_MS))
+          .get()
+      ),
     ]);
+
     const appts: ApptRow[] = apptSnap.docs.map((d) => ({
       memberId: d.get("memberId"),
       status: d.get("status"),
@@ -252,6 +395,23 @@ export const getSuggestions = onCall(
       doseNumber: d.get("doseNumber"),
       at: (d.get("scheduledAt") as Timestamp).toDate(),
     }));
+
+    // Data the personalised rules read.
+    const personal: Personal = { history: new Map(), flagged: new Map() };
+    for (const d of historySnap?.docs ?? []) {
+      const k = d.get("memberId") as string;
+      const set = personal.history.get(k) ?? new Set<string>();
+      set.add(d.get("condition"));
+      personal.history.set(k, set);
+    }
+    for (const d of readingSnap?.docs ?? []) {
+      if (!needsAttention(d.data())) continue;
+      const k = `${d.get("memberId")}_${d.get("type")}`;
+      personal.flagged.set(k, [
+        ...(personal.flagged.get(k) ?? []),
+        (d.get("recordedAt") as Timestamp).toMillis(),
+      ]);
+    }
 
     // Dismissals hide ONE dose; "already given" moves a series forward. Old docs without
     // doseNumber/reason are plain dismissals of a recurring item (dose 0).
@@ -267,16 +427,22 @@ export const getSuggestions = onCall(
       }
     }
 
-    const now = new Date();
     const picked: (SuggestionDto & { rank: number })[] = [];
     for (const m of members) {
       const forMember: (SuggestionDto & { rank: number })[] = [];
+      // General rules replaced by a personalised rule that applies to this member. Collected even
+      // when the personalised suggestion was dismissed, so the general one does not pop back up.
+      const replaced = new Set<string>();
+
       for (const g of GUIDELINES) {
+        if (g.appliesTo && m.sex !== g.appliesTo) continue;
         const r =
           g.kind === "series"
             ? evaluateSeries(g, m, appts, givenUpTo.get(`${m.id}_${g.id}`) ?? 0, now)
-            : evaluateRecurring(g, m, appts, now);
-        if (!r || dismissed.has(`${m.id}_${g.id}_${r.doseNumber}`)) continue;
+            : evaluateRecurring(g, m, appts, now, personal);
+        if (!r) continue;
+        g.supersedes?.forEach((id) => replaced.add(id));
+        if (dismissed.has(`${m.id}_${g.id}_${r.doseNumber}`)) continue;
         forMember.push({
           key: `${m.id}_${g.id}_${r.doseNumber}`,
           guidelineId: g.id,
@@ -286,11 +452,15 @@ export const getSuggestions = onCall(
           title: r.title,
           type: g.type,
           source: g.source,
+          reason: r.reason,
           rank: r.rank,
         });
       }
-      forMember.sort((a, b) => a.rank - b.rank);
-      picked.push(...forMember.slice(0, MAX_PER_MEMBER));
+
+      // Most urgent first; within a level, personalised suggestions come first.
+      const kept = forMember.filter((f) => !replaced.has(f.guidelineId));
+      kept.sort((a, b) => a.rank - b.rank || Number(!!b.reason) - Number(!!a.reason));
+      picked.push(...kept.slice(0, MAX_PER_MEMBER));
     }
 
     // Optional wording pass; the guideline decides the content, the title keeps its meaning.
@@ -338,3 +508,171 @@ export const dismissSuggestion = onCall({ region: REGION }, async (req) => {
   });
   return { ok: true };
 });
+
+// ---------- explanation for the suggestion detail screen ----------
+
+/** 12 -> "year", 24 -> "2 years", 6 -> "6 months". */
+const describeInterval = (months: number) =>
+  months % 12 === 0 ? (months === 12 ? "year" : `${months / 12} years`) : months === 1 ? "month" : `${months} months`;
+
+/** { months: 0 } -> "birth", { months: 9 } -> "9 months", { years: 7 } -> "7 years". */
+function describeAge(a: Age): string {
+  const m = toMonths(a);
+  if (m === 0) return "birth";
+  if (m < 24) return `${m} months`;
+  return `${Number((m / 12).toFixed(1))} years`;
+}
+
+/** Facts straight from the (MOH) guideline. No AI, no external lookup. */
+function guidelineFacts(g: Guideline, doseNumber: number): string[] {
+  if (g.kind === "recurring") {
+    const max = toMonths(g.maxAge) >= 1200 ? "and above" : `to ${describeAge(g.maxAge)}`;
+    return [`Recommended every ${describeInterval(g.repeatEveryMonths)}.`, `Suggested for ages ${describeAge(g.minAge)} ${max}.`];
+  }
+  const doses = [...g.doses].sort((a, b) => a.dose - b.dose);
+  const d = doses.find((x) => x.dose === doseNumber);
+  if (!d) return [];
+  const facts = [`Dose ${d.dose} of ${doses.length}${d.label ? ` (${d.label})` : ""}.`, `Recommended at ${describeAge(d.dueAge)}.`];
+  if (d.minIntervalDays) facts.push(`At least ${d.minIntervalDays} days after the previous dose.`);
+  return facts;
+}
+
+// ---------- MedlinePlus lookup (same idea as openFDA for medications) ----------
+
+const MEDLINEPLUS_URL = "https://wsearch.nlm.nih.gov/ws/query";
+const EXPLANATION_TTL_MS = 90 * DAY_MS;
+
+const decodeEntities = (s: string) =>
+  s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
+
+/** The service returns HTML escaped inside XML: decode, strip tags, decode what is left. */
+const plainText = (raw: string) => decodeEntities(decodeEntities(raw).replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+
+/** One search. `encodedQuery` is already URL-encoded ("+" = AND, "+OR+" = OR). */
+async function queryHealthTopic(encodedQuery: string): Promise<{ title: string; url: string; text: string } | null> {
+  const url = `${MEDLINEPLUS_URL}?db=healthTopics&term=${encodedQuery}&retmax=1&tool=vitakin`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`MedlinePlus returned HTTP ${res.status}`);
+  const xml = await res.text();
+
+  const doc = xml.match(/<document\b[^>]*\burl="([^"]+)"[\s\S]*?<\/document>/);
+  if (!doc) {
+    console.log("[Suggestion AI] MedlinePlus: no document for", encodedQuery, xml.slice(0, 300));
+    return null;
+  }
+  const field = (name: string) => doc[0].match(new RegExp(`<content name="${name}">([\\s\\S]*?)</content>`))?.[1];
+  const full = field("FullSummary");
+  if (!full) {
+    console.log("[Suggestion AI] MedlinePlus: no FullSummary for", encodedQuery, doc[0].slice(0, 300));
+    return null;
+  }
+  return { title: plainText(field("title") ?? encodedQuery), url: doc[1], text: plainText(full).slice(0, 3000) };
+}
+
+/**
+ * Words in a search are ANDed, so "BCG vaccine" only matches a topic containing both words and often finds
+ * nothing. Try the exact words first, then fall back to ANY of the words (results are ranked by relevance).
+ */
+async function fetchHealthTopic(term: string): Promise<{ title: string; url: string; text: string } | null> {
+  const words = term.trim().split(/\s+/).filter(Boolean).map(encodeURIComponent);
+  if (words.length === 0) return null;
+  const attempts = [words.join("+"), ...(words.length > 1 ? [words.join("+OR+")] : [])];
+  for (const q of attempts) {
+    const topic = await queryHealthTopic(q);
+    console.log("[Suggestion AI] MedlinePlus", { term, query: q, matched: topic?.title ?? null });
+    if (topic) return topic;
+  }
+  return null;
+}
+
+/**
+ * Explanation of a guideline: MedlinePlus text summarised by Gemini, plus schedule facts from the guideline.
+ * It depends only on the guideline, never on the person, so no health data reaches the AI and the
+ * result is cached once for everyone in guidelineExplanations/.
+ */
+export const explainSuggestion = onCall(
+  { secrets: [GEMINI_API_KEY], region: REGION, timeoutSeconds: 60 },
+  async (req) => {
+    if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.");
+    const familyId = String(req.data?.familyId ?? "");
+    const guidelineId = String(req.data?.guidelineId ?? "");
+    const doseNumber = Number(req.data?.doseNumber ?? 0);
+    if (!familyId || !guidelineId) throw new HttpsError("invalid-argument", "Missing fields.");
+
+    await requireAccess(req.auth.uid, familyId);
+    if (await killSwitchOn()) return { found: false, disabled: true, facts: [], source: "", sourceUrl: "" };
+
+    const g = GUIDELINES.find((x) => x.id === guidelineId);
+    if (!g) throw new HttpsError("invalid-argument", "Unknown guideline.");
+    if (g.kind === "series" && !g.doses.some((d) => d.dose === doseNumber)) {
+      throw new HttpsError("invalid-argument", "Unknown dose.");
+    }
+
+    const base = { facts: guidelineFacts(g, doseNumber), source: g.source, sourceUrl: g.sourceUrl };
+    if (!g.lookupTerm) {
+      console.log("[Suggestion AI] guideline has no lookupTerm:", g.id);
+      return { found: false, ...base };
+    }
+
+    // 1. Cached?
+    const cacheRef = db.doc(`guidelineExplanations/${g.id}_${doseNumber}`);
+    const cached = await cacheRef.get();
+    if (
+      cached.exists &&
+      cached.get("lookupTerm") === g.lookupTerm &&
+      Date.now() - (cached.get("generatedAt") as Timestamp).toMillis() < EXPLANATION_TTL_MS
+    ) {
+      const c = cached.data()!;
+      return { found: true, purpose: c.purpose, whatToExpect: c.whatToExpect, infoSource: c.infoSource, infoUrl: c.infoUrl, ...base };
+    }
+
+    // 2. Look the topic up. Never let the model guess when nothing is found.
+    let topic: Awaited<ReturnType<typeof fetchHealthTopic>>;
+    try {
+      topic = await fetchHealthTopic(g.lookupTerm);
+    } catch (e) {
+      console.error("[Suggestion AI] MedlinePlus failed", e);
+      throw new HttpsError("unavailable", "The health information service is not responding.");
+    }
+    if (!topic) return { found: false, ...base };
+
+    // 3. Summarise ONLY that text.
+    const prompt =
+      `Using ONLY the text below about "${topic.title}", write for a layperson (reading age ~12) about "${g.title}".\n` +
+      `Return JSON: {"purpose": string (1-2 sentences: what it is and why it is recommended), ` +
+      `"whatToExpect": string[] (max 4 short items: what the test or vaccination involves, or common mild reactions)}.\n` +
+      `If the text does not support something, omit it. No diagnosis, no dosing, no advice about a specific person, ` +
+      `and do not mention any country's schedule or recommended ages.\n\nTEXT:\n${topic.text}`;
+
+    let out;
+    try {
+      out = await generateWithFallback(new GoogleGenAI({ apiKey: GEMINI_API_KEY.value() }), prompt);
+    } catch {
+      throw new HttpsError("unavailable", "The AI service is busy. Please try again in a minute.");
+    }
+
+    let parsed: { purpose?: unknown; whatToExpect?: unknown };
+    try {
+      parsed = JSON.parse(out.text ?? "{}");
+    } catch {
+      throw new HttpsError("internal", "The AI response could not be read.");
+    }
+    const purpose = typeof parsed.purpose === "string" ? parsed.purpose.trim() : "";
+    if (!purpose || purpose.length > 600) throw new HttpsError("internal", "The AI response could not be read.");
+    const whatToExpect = (Array.isArray(parsed.whatToExpect) ? parsed.whatToExpect : [])
+      .filter((x): x is string => typeof x === "string" && x.trim().length > 0 && x.length <= 160)
+      .map((x) => x.trim())
+      .slice(0, 4);
+
+    const infoSource = `MedlinePlus (U.S. National Library of Medicine): ${topic.title}`;
+    await cacheRef.set({
+      lookupTerm: g.lookupTerm,
+      purpose,
+      whatToExpect,
+      infoSource,
+      infoUrl: topic.url,
+      generatedAt: Timestamp.now(),
+    });
+    return { found: true, purpose, whatToExpect, infoSource, infoUrl: topic.url, ...base };
+  }
+);
