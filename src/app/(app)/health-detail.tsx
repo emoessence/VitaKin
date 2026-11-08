@@ -160,7 +160,12 @@ export default function HealthDetailScreen() {
             {/* Caregivers see whose readings these are; dependents only ever see their own (Figma). */}
             {isCaregiver && (
               <View style={styles.row}>
-                <Avatar name={data.member.name} size={24} photoUrl={data.member.photoUrl} />
+                <Avatar 
+                  name={data.member.name} 
+                  size={24} 
+                  photoUrl={data.member.photoUrl} 
+                  relationship={data.member.relationship} 
+                />
                 <AppText variant="label">
                   {data.member.memberId === ownMember?.memberId ? "You" : data.member.name}
                 </AppText>

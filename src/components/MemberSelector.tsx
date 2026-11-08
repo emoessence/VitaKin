@@ -92,8 +92,13 @@ export function MemberSelector({ members, selectedId, onSelect, showAll, ownMemb
           you ? `${name}, you` : name,
           m.memberId === selectedId,
           () => onSelect(m.memberId),
-          //<Avatar name={m.name} size={AVATAR} photoUrl={m.photoUrl} />
-          <Avatar id={m.memberId} name={m.name} size={AVATAR} photoUrl={m.photoUrl} />
+          <Avatar 
+            id={m.memberId} 
+            name={m.name} 
+            size={AVATAR} 
+            photoUrl={m.photoUrl} 
+            relationship={m.relationship}
+          />
         );
       })}
     </ScrollView>

@@ -11,6 +11,7 @@ import { Screen } from "@/components/Screen";
 import { useToast } from "@/components/Toast";
 import { spacing } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
+import { useAvatarColors } from "@/context/AvatarColorContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
 import {
   deleteFamilyMember,
@@ -31,6 +32,8 @@ export default function MemberDetailScreen() {
   const toast = useToast();
   const { familyContext } = useAuth();
   const { memberId } = useLocalSearchParams<{ memberId: string }>();
+  const { refresh: refreshAvatarColors } = useAvatarColors();
+
   const family = familyContext?.family;
   const myUserId = familyContext?.access.userId;
   const isCaregiver = familyContext?.access.accessRole === "caregiver";
@@ -93,8 +96,10 @@ export default function MemberDetailScreen() {
       data.members.find((m) => m.linkedUserId === userId)?.name ?? "Family member";
     const memberIdOf = (userId: string) =>
       data.members.find((m) => m.linkedUserId === userId)?.memberId;
+    const relationshipOf = (userId: string) =>
+      data.members.find((m) => m.linkedUserId === userId)?.relationship;
 
-    const rows: { key: string; name: string; subtitle: string; memberId?: string }[] = [];
+    const rows: { key: string; name: string; subtitle: string; memberId?: string; relationship?: string }[] = [];
 
     if (linked && member.linkedUserId) {
       rows.push({
@@ -102,6 +107,7 @@ export default function MemberDetailScreen() {
         name: member.name,
         subtitle: "Own account",
         memberId: member.memberId,
+        relationship: member.relationship,
       });
     }
 
@@ -120,6 +126,7 @@ export default function MemberDetailScreen() {
           name: `${nameOf(a.userId)}${you}`,
           subtitle: isOwner ? "Owner" : "Caregiver · Full access",
           memberId: memberIdOf(a.userId),
+          relationship: relationshipOf(a.userId)
         });
       });
     return rows;
@@ -131,6 +138,7 @@ export default function MemberDetailScreen() {
     try {
       await deleteFamilyMember(family.familyId, member.memberId);
       toast.show(`${member.name} was removed from your family.`);
+      void refreshAvatarColors();
       router.back();
     } catch (e) {
       toast.show(getInviteErrorMessage(e), "error");
@@ -157,7 +165,13 @@ export default function MemberDetailScreen() {
       ) : (
         <>
           <View style={styles.identity}>
-            <Avatar id={member.memberId} name={member.name} size={80} photoUrl={member.photoUrl} />
+            <Avatar 
+              id={member.memberId} 
+              name={member.name} 
+              size={80} 
+              photoUrl={member.photoUrl}
+              relationship={member.relationship}
+            />
             <AppText variant="h3" header>
               {member.name}
             </AppText>
@@ -221,7 +235,7 @@ export default function MemberDetailScreen() {
               <ListRow
                 label={r.name}
                 subtitle={r.subtitle}
-                leading={<Avatar name={r.name} id={r.memberId} />}
+                leading={<Avatar name={r.name} id={r.memberId} relationship={r.relationship} />}
               />
             </Card>
           ))}

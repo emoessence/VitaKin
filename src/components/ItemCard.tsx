@@ -60,33 +60,33 @@ export function ItemCard({
 }: Props) {
   const { colors, type } = useTheme();
   const chipMinWidth = Math.round((type.label.fontSize ?? 16) * 4.5);
-  /* const alert = tone === "alert"; */
   const tint =
     tone === "alert"
       ? { backgroundColor: colors.errorSoft, borderColor: colors.error, borderWidth: borderWidth.medium }
       : tone === "warning"
         ? { backgroundColor: colors.warningSoft, borderColor: colors.warning, borderWidth: borderWidth.medium }
         : undefined;
+  // The tag sits beside the title when there is no member label to share a row with.
+  const hasTop = !!memberLabel;
+  const inlineRight = !memberLabel && !!right;
 
   return (
-    <Card
-      style={tint
-        /* alert
-          ? { backgroundColor: colors.errorSoft, borderColor: colors.error, borderWidth: borderWidth.medium }
-          : undefined */
-      }
-    >
-      <View style={styles.top}>
-        <View style={styles.who}>
-          {memberLabel ? (
-            <>
-              <Avatar id={member?.memberId} name={member?.name ?? memberLabel} size={24} photoUrl={member?.photoUrl} />
-              <AppText variant="caption">{memberLabel}</AppText>
-            </>
-          ) : null}
+    <Card style={tint}>
+      {hasTop && (
+        <View style={styles.top}>
+          <View style={styles.who}>
+            <Avatar 
+              id={member?.memberId} 
+              name={member?.name ?? memberLabel} 
+              size={24} 
+              photoUrl={member?.photoUrl} 
+              relationship={member?.relationship} 
+            />
+            <AppText variant="caption">{memberLabel}</AppText>
+          </View>
+          {right}
         </View>
-        {right}
-      </View>
+      )}
 
       <Pressable
         onPress={onOpen}
@@ -95,10 +95,17 @@ export function ItemCard({
         accessibilityRole={onOpen ? "button" : undefined}
         accessibilityLabel={spoken}
         accessibilityHint={onOpen ? accessibilityHint : undefined}
-        //style={chip ? styles.infoChip : styles.info}
-        style={chip || chipIcon ? styles.infoChip : styles.info}
+        /* style={[
+          chip || chipIcon ? styles.infoChip : styles.info,
+          !hasTop && styles.infoNoTop,
+        ]} */
+        style={[
+          chip || chipIcon ? styles.infoChip : styles.info,
+          !hasTop && styles.infoNoTop,
+        ]}
       >
-        {chip ||chipIcon ? (
+
+      {chip ||chipIcon ? (
           <>
             <View
               style={[
@@ -128,26 +135,34 @@ export function ItemCard({
             </View>
 
             <View style={styles.chipBody}>
-              <AppText variant="bodyLarge">{title}</AppText>
+              <View style={styles.titleRow}>
+                <AppText variant="bodyLarge" style={styles.flex}>{title}</AppText>
+                {inlineRight ? right : null}
+              </View>
               {meta ? <View style={styles.meta}>{meta}</View> : null}
             </View>
           </>
         ) : (
           <>
-            <View style={styles.row}>
-              <Ionicons
-                name="time-outline"
-                size={iconSize.md}
-                color={colors.textPrimary}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
-              <AppText variant="bodyLarge" style={styles.flex}>
-                {when}
-              </AppText>
-            </View>
-            <AppText style={styles.indent}>{title}</AppText>
-            {meta ? <View style={[styles.meta, styles.indent]}>{meta}</View> : null}
+            {when ? (
+              <View style={styles.row}>
+                <Ionicons
+                  name="time-outline"
+                  size={iconSize.md}
+                  color={colors.textPrimary}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                />
+                <AppText variant="bodyLarge" style={styles.flex}>
+                  {when}
+                </AppText>
+                {inlineRight ? right : null}
+              </View>
+            ) : null}
+            <AppText variant={when ? "body" : "bodyLarge"} style={when ? styles.indent : undefined}>
+              {title}
+            </AppText>
+            {meta ? <View style={[styles.meta, when ? styles.indent : null]}>{meta}</View> : null}
           </>
         )}
       </Pressable>
@@ -184,16 +199,6 @@ export function CardTag({
   );
 }
 
-/** "⋮" button for the top-right slot. */
-/* export function CardMenuButton({ label, onPress }: { label: string; onPress: () => void }) {
-  const { colors } = useTheme();
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={styles.menu}>
-      <Ionicons name="ellipsis-vertical" size={iconSize.md} color={colors.textPrimary} />
-    </Pressable>
-  );
-} */
-
 /** One detail line for the `meta` slot. Muted by default; tone="success" for positive states. Icon is optional. */
 export function CardDetail({
   icon,
@@ -229,7 +234,10 @@ export function CardDetail({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: spacing.lg },
+  //top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: spacing.lg },
+  top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  titleRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
+  infoNoTop: { paddingTop: 0 },
   who: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flex: 1 },
   tag: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
   tagText: { fontWeight: "600" },

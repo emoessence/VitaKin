@@ -140,7 +140,13 @@ export default function FamilyHealthHistoryScreen() {
       ) : (
         <>
           <View style={styles.identity}>
-            <Avatar id={member.memberId} name={member.name} size={80} photoUrl={member.photoUrl} />
+            <Avatar 
+              id={member.memberId} 
+              name={member.name} 
+              size={80} 
+              photoUrl={member.photoUrl} 
+              relationship={member.relationship}
+            />
             <AppText variant="h2" header>
               {member.name}
             </AppText>

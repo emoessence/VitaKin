@@ -150,7 +150,7 @@ export default function FamilyAccessScreen() {
                 <ListRow
                   label={`${name}${isYou ? " (you)" : ""}`}
                   subtitle={accessSubtitle(a.accessRole, isOwner)}
-                  leading={<Avatar name={name} id={person?.memberId} />}
+                  leading={<Avatar name={name} id={person?.memberId} relationship={person?.relationship} />}
                   onPress={editable ? () => openActions({ access: a, name }) : undefined}
                   accessibilityHint={editable ? "Change this person's role or unlink their account" : undefined}
                 />

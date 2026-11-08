@@ -118,10 +118,81 @@ export const highContrastColors: ColorPalette = {
   aiBadgeBackground: "#FFFFFF",
 };
 
-// avatar colors
-export const avatarColors = [
-  '#14285A', '#0F5C63', '#6B2D5C', '#1F5F3A', '#7A3E12', '#3F4A63',
-] as const;
-
 export const getColors = (highContrast: boolean): ColorPalette =>
   highContrast ? highContrastColors : lightColors;
+
+//avatar colors fallback
+export const avatarColors = [
+  '#14285A', // navy
+  '#A32A1F', // red
+  '#1F5F3A', // forest green
+  '#5B2A86', // purple
+  '#8A6A00', // mustard
+  '#0B6A8A', // cyan-blue
+  '#9B1F6E', // magenta
+  '#5C6B12', // olive
+  '#4E5BA6', // periwinkle
+  '#7A3E12', // brown
+  '#0E6B55', // sea green
+  '#6B2D5C', // plum
+  '#1D4F91', // blue
+  '#A0410D', // rust
+  '#3F4A63', // slate
+  '#3F7A1F', // lime green
+  '#8A1C3A', // crimson
+  '#4A3AA7', // indigo
+  '#0F5C63', // teal
+  '#5A4A42', // warm grey
+  '#2F6B2F', // green
+  '#8A4B08', // amber-brown
+  '#B03A5B', // rose
+] as const;
+
+export type RelationshipGroup = "partner" | "parent" | "grandparent" | "child" | "sibling" | "other";
+
+export const relationshipAvatarColors: Record<RelationshipGroup, readonly string[]> = {
+  partner:     ["#0D1F4D", "#2552B8"],                                         // 2
+  parent:      ["#0F3D14", "#1B5E20", "#2E7D32", "#2F7A34", "#3A7F3E"],        // 5
+  grandparent: ["#3A0F6B", "#4A148C", "#5E1A8F", "#6A1B9A", "#7340A0"],        // 5
+  child:       ["#4E1F05", "#64290A", "#7A330C", "#8F3A0A", "#A0410D", "#AB4A0E"], // 6
+  sibling:     ["#6B0A3A", "#8F0F4E", "#AD1457"],                              // 3
+  other:       ["#2B2B2B", "#4A4A4A", "#656565"],                              // 3
+};
+
+const GROUP_OF: Record<string, RelationshipGroup> = {
+  self: "partner",
+  spouse: "partner",
+  parent: "parent",
+  grandparent: "grandparent",
+  child: "child",
+  sibling: "sibling",
+  "other relative": "other",
+};
+
+export function relationshipGroup(relationship?: string): RelationshipGroup | undefined {
+  return relationship ? GROUP_OF[relationship.trim().toLowerCase()] : undefined;
+}
+
+export function relationshipShades(relationship?: string): readonly string[] | undefined {
+  const g = relationshipGroup(relationship);
+  return g ? relationshipAvatarColors[g] : undefined;
+}
+
+/** One shade per member, by position within the group. Stable because memberIds never change. */
+export function buildAvatarColorMap(
+  members: { memberId: string; relationship?: string }[]
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  const used: Record<string, number> = {};
+  [...members]
+    .sort((a, b) => a.memberId.localeCompare(b.memberId))
+    .forEach((m) => {
+      const group = relationshipGroup(m.relationship);
+      const pool = group ? relationshipAvatarColors[group] : avatarColors;
+      const key = group ?? "unknown";
+      const i = used[key] ?? 0;
+      used[key] = i + 1;
+      map[m.memberId] = pool[i % pool.length];
+    });
+  return map;
+}

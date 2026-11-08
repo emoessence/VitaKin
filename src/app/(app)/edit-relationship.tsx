@@ -8,6 +8,7 @@ import { Select } from "@/components/Select";
 import { useToast } from "@/components/Toast";
 import { spacing } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
+import { useAvatarColors } from "@/context/AvatarColorContext";
 import { getFamilyMember, updateFamilyMember } from "@/services/familyService";
 import type { FamilyMember } from "@/types/FamilyMember";
 import { formatDate } from "@/utils/date";
@@ -20,8 +21,11 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 export default function EditRelationshipScreen() {
   const router = useRouter();
   const toast = useToast();
+
   const { familyContext } = useAuth();
   const { memberId } = useLocalSearchParams<{ memberId: string }>();
+  const { refresh: refreshAvatarColors } = useAvatarColors();
+
   const familyId = familyContext?.family.familyId;
   const isCaregiver = familyContext?.access.accessRole === "caregiver";
 
@@ -74,6 +78,7 @@ export default function EditRelationshipScreen() {
     try {
       await updateFamilyMember(memberId, { relationship });
       toast.show("Relationship saved.");
+      void refreshAvatarColors();
       router.back();
     } catch (e) {
       setFormError(getServiceErrorMessage(e, "We could not save this. Please try again."));
@@ -95,7 +100,13 @@ export default function EditRelationshipScreen() {
         <>
           {formError && <Banner tone="error" message={formError} />}
           <View style={styles.identity}>
-            <Avatar id={member.memberId} name={member.name} size={80} photoUrl={member.photoUrl} />
+            <Avatar 
+              id={member.memberId} 
+              name={member.name} 
+              size={80} 
+              photoUrl={member.photoUrl} 
+              relationship={member.relationship}
+            />
             <AppText variant="h3" header>
               {member.name}
             </AppText>

@@ -1,5 +1,6 @@
 //src/components/Avatar.tsx
-import { avatarColors } from "@/constants/colors";
+import { avatarColors, relationshipShades } from "@/constants/colors";
+import { useAvatarColors } from "@/context/AvatarColorContext";
 import { useTheme } from "@/context/ThemeContext";
 import { Image, StyleSheet, View } from "react-native";
 import { AppText } from "./AppText";
@@ -10,6 +11,8 @@ interface Props {
   /** Shown when set; otherwise initials are drawn. */
   photoUrl?: string;
   id?: string;
+  /** Colours the avatar by relationship group (parents share a tone, and so on). */
+  relationship?: string;
 }
 
 function initialsOf(name: string): string {
@@ -22,22 +25,27 @@ function initialsOf(name: string): string {
 }
 
 //avatar color
-function colorFor(id: string): string {
+function colorFor(id: string, relationship?: string): string {
+  const pool = relationshipShades(relationship) ?? avatarColors;
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return avatarColors[h % avatarColors.length];
+  return pool[h % pool.length];
 }
 
 /**
  * Decorative: the person's name is always rendered next to it, so screen
  * readers skip the avatar rather than reading the initials.
  */
-export function Avatar({ name, size = 48, photoUrl, id }: Props) {
+export function Avatar({ name, size = 48, photoUrl, id, relationship }: Props) {
   const { colors, highContrast } = useTheme();
   const box = { width: size, height: size, borderRadius: size / 2 };
   const fontSize = Math.round(size * 0.38);
   // High contrast keeps the single theme colour; otherwise vary by member.
-  const background = id && !highContrast ? colorFor(id) : colors.primary;
+  //const background = id && !highContrast ? colorFor(id, relationship) : colors.primary;
+  const { colors: assigned } = useAvatarColors();
+  const background = highContrast
+    ? colors.primary
+    : ((id && assigned[id]) || (id ? colorFor(id, relationship) : colors.primary));
 
   return (
     <View

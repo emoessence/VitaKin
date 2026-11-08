@@ -217,7 +217,12 @@ export default function MedicationDetailScreen() {
             </AppText>
             {data.member && (
               <View style={styles.row}>
-                <Avatar id={data.member.memberId} name={data.member.name} size={24} photoUrl={data.member.photoUrl} />
+                <Avatar 
+                  name={data.member.name} 
+                  size={24} 
+                  photoUrl={data.member.photoUrl} 
+                  relationship={data.member.relationship} 
+                />
                 <AppText variant="label">
                   {data.member.memberId === ownMember?.memberId ? "You" : data.member.name}
                 </AppText>
@@ -306,7 +311,7 @@ export default function MedicationDetailScreen() {
                 <Button
                   label={aiMissing ? "Try again" : "Get information"}
                   variant="secondary"
-                  icon="sparkles-outline"
+                  icon="rocket-outline"
                   onPress={handleGetInfo}
                   loading={aiLoading}
                   accessibilityHint="Looks up general information from a trusted source. AI-assisted."
