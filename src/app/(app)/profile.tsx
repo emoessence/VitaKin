@@ -9,7 +9,8 @@ import { Screen } from "@/components/Screen";
 import { useToast } from "@/components/Toast";
 import { spacing } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
-import { isFamilyCreator } from "@/services/familyService";
+import { useFocusLoad } from "@/hooks/useFocusLoad";
+import { getFamilyMembers, isFamilyCreator } from "@/services/familyService";
 import { unregisterPush } from "@/services/pushService";
 import { Stack, useRouter } from "expo-router";
 import { ReactNode, useState } from "react";
@@ -38,6 +39,17 @@ export default function ProfileScreen() {
   const isCaregiver = familyContext?.access.accessRole === "caregiver";
   // Only the family owner can move to another family (and only if theirs is empty).
   const isOwner = !!familyContext && isFamilyCreator(familyContext.family, familyContext.access.userId);
+
+  // Only offer "Join a family" to someone who is alone in their own family group.
+  const { data: familyMembers } = useFocusLoad(
+    () =>
+      familyContext && isCaregiver
+        ? getFamilyMembers(familyContext.family.familyId)
+        : Promise.resolve([]),
+    [familyContext?.family.familyId, isCaregiver]
+  );
+  const isAlone = !!familyMembers && familyMembers.length <= 1;
+  const canJoinAnother = isOwner && isAlone;
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -91,7 +103,7 @@ export default function ProfileScreen() {
             label="Manage family access"
             onPress={() => router.push("/family-access")}
           />
-          {isOwner && (
+          {canJoinAnother && (
             <ListRow
               topDivider
               label="Join a family"
