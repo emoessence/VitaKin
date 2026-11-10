@@ -285,14 +285,15 @@ async function planMove(tx: Transaction, uid: string, familyId: string): Promise
 }
 
 /** Name and date of birth for someone joining without an existing profile. */
-function parseProfile(raw: unknown): { name: string; dob: Date } | null {
-  const p = (raw ?? {}) as { name?: unknown; dateOfBirth?: unknown };
+function parseProfile(raw: unknown): { name: string; dob: Date; sex: string } | null {
+  const p = (raw ?? {}) as { name?: unknown; dateOfBirth?: unknown; sex?: unknown };
   const name = String(p.name ?? "").trim();
   const ms = Number(p.dateOfBirth);
+  const sex = ["female", "male", "unspecified"].includes(String(p.sex)) ? String(p.sex) : "unspecified";
   if (!name || name.length > 100 || !Number.isFinite(ms)) return null;
   const dob = new Date(ms);
   if (dob.getTime() > Date.now() || dob.getFullYear() < 1900) return null;
-  return { name, dob };
+  return { name, dob, sex };
 }
 
 /**
@@ -381,6 +382,7 @@ export const acceptInvite = onCall({ region: REGION }, async (request) => {
         familyId: targetId,
         name: profile.name,
         dateOfBirth: Timestamp.fromDate(profile.dob),
+        sex: profile.sex,
         relationship: "Other relative", // the owner can change it with "Edit relationship"
         linkedUserId: uid,
         linkStatus: "linked",
@@ -498,16 +500,25 @@ export const revokeMemberAccess = onCall({ region: REGION }, async (request) => 
 /*AI medication purpose and side effects*/
 async function fetchLabel(name: string) {
   const q = encodeURIComponent(`openfda.generic_name:"${name}" OR openfda.brand_name:"${name}" OR openfda.substance_name:"${name}"`);
-  const res = await fetch(`https://api.fda.gov/drug/label.json?search=${q}&limit=1`,
-    {signal: AbortSignal.timeout(15000),}
-  );
+  const res = await fetch(`https://api.fda.gov/drug/label.json?search=${q}&limit=5`, {
+    signal: AbortSignal.timeout(15000),
+  });
 
-  if (res.status === 404) {return null;}
-  if (!res.ok) {throw new Error(`openFDA returned HTTP ${res.status}`);}
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`openFDA returned HTTP ${res.status}`);
 
   const data = await res.json();
-  const r = data.results?.[0];
+  const results: any[] = data.results ?? [];
 
+  // A label for the medicine on its own, not a combination such as "sitagliptin and metformin".
+  const isSingle = (r: any) => {
+    const g = r.openfda?.generic_name;
+    if (!Array.isArray(g) || g.length !== 1) return false;
+    const n = String(g[0]).toLowerCase();
+    return n.startsWith(name.toLowerCase()) && !/\band\b|,|\//.test(n);
+  };
+  const hasText = (r: any) => !!r.indications_and_usage?.[0];
+  const r = results.find((x) => isSingle(x) && hasText(x)) ?? results.find(hasText) ?? results[0];
   if (!r) return null;
 
   return {
@@ -554,11 +565,11 @@ export const getMedicationInfo = onCall(
     //const geminiStart = Date.now();
 
     const prompt =
-      `Using ONLY the label text below, write for a layperson (reading age ~12).\n` +
-      `Return JSON: {"purpose": string (1-2 sentences), "sideEffects": string[] (max 6, common only)}.\n` +
+      `Using ONLY the label text below, write for a layperson (reading age ~12) about the medicine "${name}".\n` +
+      `Return JSON: {"purpose": string (1-2 sentences), "sideEffects": string[] (max 6, common only, each a short plain phrase)}.\n` +
+      `Refer to it only as "${name}" or "this medicine". Never use brand names or other product names from the label. ` +
       `If the text doesn't support something, omit it. No dosing advice.\n\n` +
       `INDICATIONS:\n${label.indications}\n\nADVERSE REACTIONS:\n${label.adverse ?? "n/a"}`;
-
     let out;
     try {
       out = await generateWithFallback(ai, prompt);

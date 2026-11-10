@@ -1,7 +1,7 @@
 //src/utils/family.ts
 import type { AccessRole } from "@/types/FamilyAccess";
 import type { FamilyGroup } from "@/types/FamilyGroup";
-import type { FamilyMember } from "@/types/FamilyMember";
+import type { FamilyMember, Sex } from "@/types/FamilyMember";
 
 /** Matches the care-recipient categories used in the Kano questionnaire. */
 export const RELATIONSHIP_OPTIONS = [
@@ -12,6 +12,13 @@ export const RELATIONSHIP_OPTIONS = [
   "Grandparent",
   "Other relative",
 ].map((value) => ({ value, label: value }));
+
+/** "Prefer not to say" means sex-specific suggestions (e.g. cervical screening) are not shown. */
+export const SEX_OPTIONS: { value: Sex; label: string }[] = [
+  { value: "female", label: "Female" },
+  { value: "male", label: "Male" },
+  { value: "unspecified", label: "Prefer not to say" },
+];
 
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] || name;

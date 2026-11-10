@@ -21,6 +21,11 @@ export function validateName(name: string): string | undefined {
   return undefined;
 }
 
+export function validateSex(sex: string | null): string | undefined {
+  if (!sex) return "Choose an option.";
+  return undefined;
+}
+
 export function validateDateOfBirth(date: Date | null): string | undefined {
   if (!date) return "Choose a date of birth.";
   if (date.getTime() > Date.now()) return "Date of birth cannot be in the future.";

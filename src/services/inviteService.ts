@@ -1,4 +1,5 @@
 //src/services/inviteService.ts
+import { Sex } from "@/types/FamilyMember";
 import { httpsCallable } from "firebase/functions";
 import type { AccessRole } from "../types/FamilyAccess";
 import "./firebaseConfig"; // makes sure the Firebase app exists before getApp()
@@ -41,6 +42,7 @@ export interface AcceptInviteResult {
 export interface JoinProfile {
   name: string;
   dateOfBirth: number;
+  sex: Sex;
 }
 
 const createInviteFn = httpsCallable<CreateInviteInput, InviteResult>(functions, "createInvite");

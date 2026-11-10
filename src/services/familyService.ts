@@ -15,7 +15,7 @@ import {
 import { httpsCallable } from "firebase/functions";
 import { AccessRole, FamilyAccess } from "../types/FamilyAccess";
 import { FamilyGroup } from "../types/FamilyGroup";
-import { FamilyMember } from "../types/FamilyMember";
+import { FamilyMember, Sex } from "../types/FamilyMember";
 import { getUserFamilyAccess } from "./authService";
 import { db, functions } from "./firebaseConfig";
 import { COLLECTIONS, stripUndefined } from "./serviceUtils";
@@ -30,6 +30,7 @@ export interface FamilyContext {
 export interface MemberDetails {
   name: string;
   dateOfBirth: Date;
+  sex?: Sex;
   relationship?: string;
 }
 
@@ -37,6 +38,7 @@ export interface AddFamilyMemberInput {
   familyId: string;
   name: string;
   dateOfBirth: Date;
+  sex?: Sex;
   relationship: string;
   photoUrl?: string;
 }
@@ -44,6 +46,7 @@ export interface AddFamilyMemberInput {
 export interface UpdateFamilyMemberInput {
   name?: string;
   dateOfBirth?: Date;
+  sex?: Sex;
   relationship?: string;
   photoUrl?: string;
 }
@@ -113,6 +116,7 @@ export async function ensureOwnMemberProfile(
     familyId,
     name: details.name.trim(),
     dateOfBirth: Timestamp.fromDate(details.dateOfBirth),
+    sex: details.sex,
     relationship: details.relationship?.trim() || "Self",
     linkedUserId: userId,
     linkStatus: "linked" as const,
@@ -214,6 +218,7 @@ export async function addFamilyMember(
     familyId: input.familyId,
     name: input.name.trim(),
     dateOfBirth: Timestamp.fromDate(input.dateOfBirth),
+    sex: input.sex,
     relationship: input.relationship.trim(),
     photoUrl: input.photoUrl,
     linkStatus: "none" as const,
@@ -239,6 +244,7 @@ export async function updateFamilyMember(
       dateOfBirth: updates.dateOfBirth
         ? Timestamp.fromDate(updates.dateOfBirth)
         : undefined,
+      sex: updates.sex,
       relationship: updates.relationship?.trim(),
       photoUrl: updates.photoUrl,
     })

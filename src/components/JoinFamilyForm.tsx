@@ -1,5 +1,6 @@
 //src/components/JoinFamilyForm.tsx
 import { useAuth } from "@/context/AuthContext";
+import { useAvatarColors } from "@/context/AvatarColorContext";
 import {
   acceptInvite,
   formatInviteCode,
@@ -10,14 +11,17 @@ import {
   type JoinProfile,
 } from "@/services/inviteService";
 import type { AccessRole } from "@/types/FamilyAccess";
+import type { Sex } from "@/types/FamilyMember";
 import { formatDate, formatTimeOfDay } from "@/utils/date";
-import { validateDateOfBirth, validateName } from "@/utils/validation";
+import { SEX_OPTIONS } from "@/utils/family";
+import { validateDateOfBirth, validateName, validateSex } from "@/utils/validation";
 import { useState } from "react";
 import { AppText } from "./AppText";
 import { Banner } from "./Banner";
 import { Button } from "./Button";
 import { Card } from "./Card";
 import { DateField } from "./DateField";
+import { Select } from "./Select";
 import { TextField } from "./TextField";
 import { useToast } from "./Toast";
 
@@ -46,11 +50,14 @@ function describe(invite: InvitePreview): string {
 export function JoinFamilyForm({ onJoined }: Props) {
   const toast = useToast();
   const { familyContext, pendingName, refreshFamily } = useAuth();
+  const { refresh: refreshAvatarColors } = useAvatarColors();
+  
   const [code, setCode] = useState("");
   const [invite, setInvite] = useState<InvitePreview | null>(null);
   const [name, setName] = useState(pendingName ?? "");
   const [dob, setDob] = useState<Date | null>(null);
-  const [profileErrors, setProfileErrors] = useState<{ name?: string; dob?: string }>({});
+  const [sex, setSex] = useState<Sex | null>(null);
+  const [profileErrors, setProfileErrors] = useState<{ name?: string; dob?: string; sex?: string }>({});
   const [error, setError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -80,10 +87,10 @@ export function JoinFamilyForm({ onJoined }: Props) {
     if (!invite) return;
     let profile: JoinProfile | undefined;
     if (needsProfile) {
-      const next = { name: validateName(name), dob: validateDateOfBirth(dob) };
+      const next = { name: validateName(name), dob: validateDateOfBirth(dob), sex: validateSex(sex) };
       setProfileErrors(next);
-      if (next.name || next.dob || !dob) return;
-      profile = { name: name.trim(), dateOfBirth: dob.getTime() };
+      if (next.name || next.dob || next.sex || !dob || !sex) return;
+      profile = { name: name.trim(), dateOfBirth: dob.getTime(), sex };
     }
 
     setFormError(null);
@@ -92,6 +99,7 @@ export function JoinFamilyForm({ onJoined }: Props) {
       const { role } = await acceptInvite(normaliseInviteCode(code), profile);
       await refreshFamily();
       toast.show("You have joined the family.");
+      void refreshAvatarColors();
       await onJoined(role);
     } catch (e) {
       setFormError(getInviteErrorMessage(e));
@@ -133,6 +141,14 @@ export function JoinFamilyForm({ onJoined }: Props) {
               error={profileErrors.name}
             />
             <DateField label="Date of birth" value={dob} onChange={setDob} error={profileErrors.dob} />
+            <Select
+              label="Sex"
+              placeholder="Select sex"
+              options={SEX_OPTIONS}
+              value={sex}
+              onChange={setSex}
+              error={profileErrors.sex}
+            />
           </>
         )}
 

@@ -4,14 +4,16 @@ import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
 import { DateField } from "@/components/DateField";
 import { Screen } from "@/components/Screen";
+import { Select } from "@/components/Select";
 import { StepProgress } from "@/components/StepProgress";
 import { TextField } from "@/components/TextField";
 import { borderWidth, iconSize, radius, spacing, touchTarget } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { createFamily, ensureOwnMemberProfile } from "@/services/familyService";
-import { firstName } from "@/utils/family";
-import { validateDateOfBirth, validateName } from "@/utils/validation";
+import type { Sex } from "@/types/FamilyMember";
+import { firstName, SEX_OPTIONS } from "@/utils/family";
+import { validateDateOfBirth, validateName, validateSex } from "@/utils/validation";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
@@ -79,7 +81,8 @@ export default function SetupScreen() {
   const [path, setPath] = useState<Path | null>(null);
   const [name, setName] = useState(pendingName ?? "");
   const [dob, setDob] = useState<Date | null>(null);
-  const [errors, setErrors] = useState<{ name?: string; dob?: string }>({});
+  const [sex, setSex] = useState<Sex | null>(null);
+  const [errors, setErrors] = useState<{ name?: string; dob?: string; sex?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -95,14 +98,18 @@ export default function SetupScreen() {
 
   async function handleFinish() {
     if (!user) return;
-    const next = { name: needsName ? validateName(name) : undefined, dob: validateDateOfBirth(dob) };
+    const next = {
+      name: needsName ? validateName(name) : undefined,
+      dob: validateDateOfBirth(dob),
+      sex: validateSex(sex),
+    };
     setErrors(next);
     setFormError(null);
-    if (next.name || next.dob) return;
+    if (next.name || next.dob || next.sex || !sex) return;
 
     setSaving(true);
     try {
-      const details = { name: name.trim(), dateOfBirth: dob as Date };
+      const details = { name: name.trim(), dateOfBirth: dob as Date, sex };
       if (resuming && familyContext) {
         await ensureOwnMemberProfile(familyContext.family.familyId, user.userId, details);
       } else {
@@ -172,6 +179,18 @@ export default function SetupScreen() {
             onChange={setDob}
             error={errors.dob}
           />
+          <Select
+            variant="pill"
+            label="Sex"
+            placeholder="Select your sex"
+            options={SEX_OPTIONS}
+            value={sex}
+            onChange={setSex}
+            error={errors.sex}
+          />
+          <AppText variant="caption" color="textSecondary">
+            Used only to suggest the right health check-ups, such as cervical or breast screening.
+          </AppText>
           <Button label="Finish Setup" onPress={handleFinish} loading={saving} />
         </>
       )}

@@ -9,10 +9,12 @@ import { TextField } from "@/components/TextField";
 import { useToast } from "@/components/Toast";
 import { iconSize, spacing, touchTarget } from "@/constants";
 import { useAuth } from "@/context/AuthContext";
+import { useAvatarColors } from "@/context/AvatarColorContext";
 import { useTheme } from "@/context/ThemeContext";
 import { addFamilyMember, getFamilyMember, updateFamilyMember } from "@/services/familyService";
-import { getServiceErrorMessage, RELATIONSHIP_OPTIONS } from "@/utils/family";
-import { validateDateOfBirth, validateName } from "@/utils/validation";
+import type { Sex } from "@/types/FamilyMember";
+import { getServiceErrorMessage, RELATIONSHIP_OPTIONS, SEX_OPTIONS } from "@/utils/family";
+import { validateDateOfBirth, validateName, validateSex } from "@/utils/validation";
 import { Ionicons } from "@expo/vector-icons";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -42,8 +44,10 @@ function HeaderClose({ onPress }: { onPress: () => void }) {
 export default function MemberFormScreen() {
   const router = useRouter();
   const toast = useToast();
+
   const { familyContext, refreshFamily } = useAuth();
   const { memberId } = useLocalSearchParams<{ memberId?: string }>();
+  const { refresh: refreshAvatarColors } = useAvatarColors();
 
   const familyId = familyContext?.family.familyId;
   const isCaregiver = familyContext?.access.accessRole === "caregiver";
@@ -55,6 +59,7 @@ export default function MemberFormScreen() {
   const [blocked, setBlocked] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [dob, setDob] = useState<Date | null>(null);
+  const [sex, setSex] = useState<Sex | null>(null);
   const [relationship, setRelationship] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -71,6 +76,7 @@ export default function MemberFormScreen() {
         } else {
           setName(m.name);
           setDob(m.dateOfBirth.toDate());
+          setSex(m.sex ?? null);
           setRelationship(m.relationship);
         }
         setReady(true);
@@ -100,11 +106,12 @@ export default function MemberFormScreen() {
     const next = {
       name: validateName(name),
       dob: validateDateOfBirth(dob),
+      sex: validateSex(sex),
       relationship: isOwn || relationship ? undefined : "Choose a relationship.",
     };
     setErrors(next);
     setFormError(null);
-    if (Object.values(next).some(Boolean) || !dob) return;
+    if (Object.values(next).some(Boolean) || !dob || !sex) return;
 
     setSaving(true);
     try {
@@ -112,6 +119,7 @@ export default function MemberFormScreen() {
         await updateFamilyMember(memberId, {
           name,
           dateOfBirth: dob,
+          sex,
           relationship: isOwn ? undefined : (relationship ?? undefined),
         });
         if (isOwn) await refreshFamily(); // so the new name shows in Profile settings
@@ -121,10 +129,12 @@ export default function MemberFormScreen() {
           familyId,
           name,
           dateOfBirth: dob,
+          sex,
           relationship: relationship ?? "",
         });
         toast.show(`${name.trim()} was added to your family.`);
       }
+      void refreshAvatarColors();
       router.back();
     } catch (error) {
       setFormError(getServiceErrorMessage(error, "We could not save this. Please try again."));
@@ -176,6 +186,15 @@ export default function MemberFormScreen() {
           )}
 
           <DateField label="Date of birth" value={dob} onChange={setDob} error={errors.dob} />
+
+          <Select
+            label="Sex"
+            placeholder="Choose an option"
+            options={SEX_OPTIONS}
+            value={sex}
+            onChange={setSex}
+            error={errors.sex}
+          />
 
           {!editing && (
             <AppText variant="caption" color="textSecondary">
