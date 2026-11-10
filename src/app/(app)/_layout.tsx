@@ -1,5 +1,7 @@
 //src/app/(app)/_layout.tsx
 import { useAuth } from "@/context/AuthContext";
+import { AvatarColorProvider } from "@/context/AvatarColorContext";
+import { MemberFilterProvider } from "@/context/MemberFilterContext";
 import { useNotificationRouting } from "@/hooks/useNotificationRouting";
 import { useStackOptions } from "@/hooks/useStackOptions";
 import { registerForPush } from "@/services/pushService";
@@ -23,8 +25,12 @@ export default function AppLayout() {
   }, [user?.userId]);
   
   return (
-    <Stack screenOptions={{ ...options, headerShown: false }}>
-      <Stack.Screen name="(tabs)" options={{ title: "Home" }} />
-    </Stack>
+    <MemberFilterProvider>
+      <AvatarColorProvider>
+        <Stack screenOptions={{ ...options, headerShown: false }}>
+          <Stack.Screen name="(tabs)" options={{ title: "Home" }} />
+        </Stack>
+      </AvatarColorProvider>
+  </MemberFilterProvider>
   );
 }

@@ -281,7 +281,15 @@ export default function MedicationDetailScreen() {
                 )}
                 <AppText>{purpose}</AppText>
                 {sideEffects && sideEffects.length > 0 && (
-                  <AppText>{`Common side effects may include ${sideEffects.join(", ")}.`}</AppText>
+                  <View style={styles.section}>
+                    <AppText>Common side effects may include:</AppText>
+                    {sideEffects.map((e) => (
+                      <View key={e} style={styles.bullet} accessible accessibilityLabel={e}>
+                        <AppText accessibilityElementsHidden importantForAccessibility="no">•</AppText>
+                        <AppText style={styles.flex}>{e}</AppText>
+                      </View>
+                    ))}
+                  </View>
                 )}
                 <View style={styles.row}>
                   <Ionicons
@@ -357,6 +365,7 @@ const styles = StyleSheet.create({
   heading: { alignItems: "center", gap: spacing.sm },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   info: { gap: spacing.sm },
+  bullet: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
   section: { gap: spacing.sm },
   sectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   footer: { flexDirection: "row", gap: spacing.md },
