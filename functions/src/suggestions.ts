@@ -74,6 +74,7 @@ interface BaseGuideline {
 interface RecurringGuideline extends BaseGuideline {
   kind: "recurring";
   minAge: Age;
+  /** Exclusive: a member is suggested this check-up while age < maxAge, so adjacent windows never overlap. */
   maxAge: Age;
   repeatEveryMonths: number;
 }
@@ -227,7 +228,7 @@ function evaluateRecurring(
   if (mine.some((a) => a.status === "upcoming")) return null;
 
   const age = ageInMonths(m.dob, now);
-  if (age < toMonths(g.minAge) || age > toMonths(g.maxAge)) return null;
+  if (age < toMonths(g.minAge) || age >= toMonths(g.maxAge)) return null;
 
   const last = mine.filter((a) => a.status === "completed").sort((x, y) => y.at.getTime() - x.at.getTime())[0];
   const nextDue = last ? addMonths(last.at, g.repeatEveryMonths) : now;
@@ -302,38 +303,6 @@ async function killSwitchOn(): Promise<boolean> {
   // Create config/ai { suggestionsEnabled: true } in Firestore. Missing doc = enabled.
   const snap = await db.doc("config/ai").get();
   return snap.exists && snap.get("suggestionsEnabled") === false;
-}
-
-/**
- * Optional: reword titles in one call. Sends titles only, never names, dates, IDs,
- * family history, readings or the reason text.
- */
-async function friendlyTitles(titles: string[]): Promise<string[]> {
-  try {
-    const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY.value() });
-    const out = await generateWithFallback(
-      ai,
-      `Rewrite each health reminder title as a short, friendly phrase (max 10 words) for a layperson. ` +
-        `Keep the meaning identical and keep any dose number or the word "booster" exactly. ` +
-        `Do not add medical claims, advice or dosing. ` +
-        `Return ONLY a JSON array of ${titles.length} strings in the same order.\n` +
-        JSON.stringify(titles),
-      { maxOutputTokens: 2000, timeoutMs: 8_000 }
-    );
-    const parsed = JSON.parse(out.text ?? "[]");
-    const ok =
-      Array.isArray(parsed) &&
-      parsed.length === titles.length &&
-      parsed.every((t, i) => {
-        if (typeof t !== "string" || t.trim().length === 0 || t.length > 90) return false;
-        // Dose numbers must survive the rewrite, otherwise use the original title.
-        const digits = titles[i].match(/\d+/g) ?? [];
-        return digits.every((d) => t.includes(d));
-      });
-    return ok ? parsed.map((t: string) => t.trim()) : titles;
-  } catch {
-    return titles; // fall back to the guideline's own title
-  }
 }
 
 // ---------- callables ----------
@@ -415,7 +384,7 @@ export const getSuggestions = onCall(
 
     // Dismissals hide ONE dose; "already given" moves a series forward. Old docs without
     // doseNumber/reason are plain dismissals of a recurring item (dose 0).
-    const dismissed = new Set<string>();
+    const dismissed = new Map<string, number>(); // key -> when it was dismissed (ms)
     const givenUpTo = new Map<string, number>(); // `${memberId}_${guidelineId}` -> highest dose given
     for (const d of dismissSnap.docs) {
       const dose: number = d.get("doseNumber") ?? 0;
@@ -423,7 +392,10 @@ export const getSuggestions = onCall(
         const k = `${d.get("memberId")}_${d.get("guidelineId")}`;
         givenUpTo.set(k, Math.max(givenUpTo.get(k) ?? 0, dose));
       } else {
-        dismissed.add(`${d.get("memberId")}_${d.get("guidelineId")}_${dose}`);
+        dismissed.set(
+          `${d.get("memberId")}_${d.get("guidelineId")}_${dose}`,
+          (d.get("dismissedAt") as Timestamp | undefined)?.toMillis() ?? now.getTime()
+        );
       }
     }
 
@@ -442,7 +414,15 @@ export const getSuggestions = onCall(
             : evaluateRecurring(g, m, appts, now, personal);
         if (!r) continue;
         g.supersedes?.forEach((id) => replaced.add(id));
-        if (dismissed.has(`${m.id}_${g.id}_${r.doseNumber}`)) continue;
+        // A dismissed vaccine dose stays hidden. A dismissed recurring check-up comes back once
+        // its repeat interval has passed, otherwise it would be hidden for ever.
+        const dismissedAt = dismissed.get(`${m.id}_${g.id}_${r.doseNumber}`);
+        if (
+          dismissedAt !== undefined &&
+          !(g.kind === "recurring" && addMonths(new Date(dismissedAt), g.repeatEveryMonths) <= now)
+        ) {
+          continue;
+        }
         forMember.push({
           key: `${m.id}_${g.id}_${r.doseNumber}`,
           guidelineId: g.id,
@@ -464,8 +444,7 @@ export const getSuggestions = onCall(
     }
 
     // Optional wording pass; the guideline decides the content, the title keeps its meaning.
-    const friendly = picked.length > 0 ? await friendlyTitles(picked.map((p) => p.title)) : [];
-    const suggestions: SuggestionDto[] = picked.map(({ rank, ...s }, i) => ({ ...s, title: friendly[i] ?? s.title }));
+    const suggestions: SuggestionDto[] = picked.map(({ rank, ...s }) => s);
     return { suggestions };
   }
 );
@@ -526,7 +505,7 @@ function describeAge(a: Age): string {
 /** Facts straight from the (MOH) guideline. No AI, no external lookup. */
 function guidelineFacts(g: Guideline, doseNumber: number): string[] {
   if (g.kind === "recurring") {
-    const max = toMonths(g.maxAge) >= 1200 ? "and above" : `to ${describeAge(g.maxAge)}`;
+    const max = toMonths(g.maxAge) >= 1200 ? "and above" : `up to ${describeAge(g.maxAge)}`;
     return [`Recommended every ${describeInterval(g.repeatEveryMonths)}.`, `Suggested for ages ${describeAge(g.minAge)} ${max}.`];
   }
   const doses = [...g.doses].sort((a, b) => a.dose - b.dose);

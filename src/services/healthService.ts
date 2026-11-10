@@ -1,18 +1,18 @@
 //healthService.ts
 import {
-    collection,
-    deleteDoc,
-    doc,
-    getDoc,
-    getDocs,
-    limit,
-    orderBy,
-    query,
-    QueryConstraint,
-    setDoc,
-    Timestamp,
-    updateDoc,
-    where,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  QueryConstraint,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
 } from "firebase/firestore";
 import { HealthIndicatorType, HealthRecord } from "../types/HealthRecord";
 import { db } from "./firebaseConfig";
@@ -35,6 +35,8 @@ export type CreateHealthRecordInput =
     });
 
 export interface UpdateHealthRecordInput {
+  /** The indicator being edited. Lets the update be range-checked. Not written to the record. */
+  type?: HealthIndicatorType;
   systolic?: number;
   diastolic?: number;
   value?: number;
@@ -50,6 +52,25 @@ function assertPositive(value: number, label: string): void {
   if (!Number.isFinite(value) || value <= 0) {
     throw new Error(`${label} must be a number greater than 0.`);
   }
+}
+
+/** Plausible human ranges. They catch typos (5000 instead of 120), not medical judgement. */
+const LIMITS = {
+  systolic: [50, 300],
+  diastolic: [30, 200],
+  heartRate: [20, 300],
+  glucoseMmol: [0.5, 60],
+  glucoseMgdl: [10, 1080],
+} as const;
+
+function assertRange(value: number, label: string, [min, max]: readonly [number, number]): void {
+  if (value < min || value > max) {
+    throw new Error(`${label} should be between ${min} and ${max}. Please check the number.`);
+  }
+}
+
+function assertGlucose(value: number, unit: "mmol/L" | "mg/dL"): void {
+  assertRange(value, "Blood glucose", unit === "mmol/L" ? LIMITS.glucoseMmol : LIMITS.glucoseMgdl);
 }
 
 export function getPeriodStart(period: ChartPeriod, now = new Date()): Date {
@@ -94,6 +115,8 @@ export async function createHealthRecord(
     case "bloodPressure":
       assertPositive(input.systolic, "Systolic pressure");
       assertPositive(input.diastolic, "Diastolic pressure");
+      assertRange(input.systolic, "Systolic pressure", LIMITS.systolic);
+      assertRange(input.diastolic, "Diastolic pressure", LIMITS.diastolic);
       if (input.systolic <= input.diastolic) {
         throw new Error("Systolic pressure must be higher than diastolic pressure.");
       }
@@ -107,10 +130,12 @@ export async function createHealthRecord(
       break;
     case "heartRate":
       assertPositive(input.value, "Heart rate");
+      assertRange(input.value, "Heart rate", LIMITS.heartRate);
       record = { ...base, type: "heartRate", value: input.value, unit: "bpm" };
       break;
     case "bloodGlucose":
       assertPositive(input.value, "Blood glucose");
+      assertGlucose(input.value, input.unit ?? "mmol/L");
       record = {
         ...base,
         type: "bloodGlucose",
@@ -187,6 +212,15 @@ export async function updateHealthRecord(
     updates.systolic <= updates.diastolic
   ) {
     throw new Error("Systolic pressure must be higher than diastolic pressure.");
+  }
+
+  if (updates.type === "bloodPressure") {
+    if (updates.systolic !== undefined) assertRange(updates.systolic, "Systolic pressure", LIMITS.systolic);
+    if (updates.diastolic !== undefined) assertRange(updates.diastolic, "Diastolic pressure", LIMITS.diastolic);
+  } else if (updates.type === "heartRate" && updates.value !== undefined) {
+    assertRange(updates.value, "Heart rate", LIMITS.heartRate);
+  } else if (updates.type === "bloodGlucose" && updates.value !== undefined) {
+    assertGlucose(updates.value, updates.unit ?? "mmol/L");
   }
 
   await updateDoc(

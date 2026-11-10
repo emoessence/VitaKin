@@ -19,6 +19,6 @@ export interface Appointment {
   guidelineId?: string; // guideline the suggestion came from (FR10); stops it being suggested again
   doseNumber?: number; // which dose of a vaccine series this is (1, 2, 3 ...)
   createdAt: Timestamp;
-  createdBy: String;
-  createdByName?: String;
+  createdBy: string;
+  createdByName?: string;
 }

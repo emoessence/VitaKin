@@ -50,7 +50,11 @@ export const US_NAME: Record<string, string> = {
 
 /** Names to try on openFDA, best match first. Drops strengths like "500mg". */
 export function lookupNames(raw: string): string[] {
-  const clean = raw.toLowerCase().replace(/\d.*$/, "").trim();
+  // Drop a trailing strength such as "500mg" or "10 ml", but keep digits that belong to the name ("vitamin b12").
+  const clean = raw
+    .toLowerCase()
+    .replace(/\s*\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|g|ml|iu|%|units?)\b.*$/, "")
+    .trim();
   const mapped = US_NAME[clean];
   return mapped ? [mapped, clean] : [clean];
 }

@@ -199,13 +199,13 @@ export default function HealthFormScreen() {
     const base = { familyId, memberId };
     if (type === "bloodPressure" && s !== null && d !== null) {
       create = { ...base, type, systolic: s, diastolic: d };
-      update = { systolic: s, diastolic: d };
+      update = { type, systolic: s, diastolic: d };
     } else if (type === "heartRate" && v !== null) {
       create = { ...base, type, value: v };
-      update = { value: v };
+      update = { type, value: v };
     } else if (type === "bloodGlucose" && v !== null) {
       create = { ...base, type, value: v, unit };
-      update = { value: v, unit };
+      update = { type, value: v, unit };
     }
     if (!create || !update) return;
 

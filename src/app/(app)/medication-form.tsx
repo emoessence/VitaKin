@@ -27,6 +27,7 @@ import {
   FREQUENCY_OPTIONS,
   frequencyCount,
   frequencyFromCount,
+  MAX_AMOUNT_PER_DOSE,
   parseDose,
   unitOptions,
   UNITS_BY_FORM,
@@ -204,14 +205,18 @@ export default function MedicationFormScreen() {
     const count = frequencyCount(frequency);
     const activeTimes = times.slice(0, count);
     const amountNumber = Number(amount.trim().replace(",", "."))
-    const amountValid = amount.trim() !== "" && Number.isFinite(amountNumber) && amountNumber > 0;
+    const amountValid = amount.trim() !== "" && Number.isFinite(amountNumber) && amountNumber > 0 && amountNumber <= MAX_AMOUNT_PER_DOSE[unit];
 
     const next: Record<string, string | undefined> = {
       member: memberId ? undefined : "Choose who this is for.",
       name: validateName(name) ? "Enter the medication name." : undefined,
       //dosage: dosage.trim() ? undefined : "Enter the dosage, like 500mg.",
       //dosage: Number.isFinite(amountNumber) && amountNumber > 0 ? undefined : "Enter an amount, like 1 or 500.",
-      dosage: amountValid ? undefined : "Enter how much to take, like 1 or 2.",
+      dosage: amountValid
+        ? undefined
+        : amountNumber > MAX_AMOUNT_PER_DOSE[unit]
+          ? `Maximum ${MAX_AMOUNT_PER_DOSE[unit]} ${unit}.`
+          : "Enter how much to take, like 1 or 2.",
       startDate: startDate ? undefined : "Choose a start date.",
     };
     activeTimes.forEach((t, i) => {
@@ -236,8 +241,6 @@ export default function MedicationFormScreen() {
       if (existing) {
         await updateMedication(existing.medicationId, {
           name,
-          //dosage,
-          //dosage: formatDosage(String(amountNumber), unit),
           dosage,
           strength, // empty string clears it
           form,
@@ -257,8 +260,6 @@ export default function MedicationFormScreen() {
           familyId,
           memberId,
           name,
-          //dosage,
-          //dosage: formatDosage(String(amountNumber), unit),
           dosage,
           strength,
           form,

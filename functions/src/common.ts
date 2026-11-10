@@ -2,6 +2,7 @@
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore, Timestamp, type DocumentData } from "firebase-admin/firestore";
+import * as logger from "firebase-functions/logger";
 
 if (getApps().length === 0) initializeApp();
 export const db = getFirestore();
@@ -80,7 +81,7 @@ export class FamilyLookup {
     return m?.linkedUserId ? [m.linkedUserId] : this.caregivers(familyId);
   }
 
-  /**
+   /**
  * Who gets a missed-dose alert (FR8): the person's own account always, other caregivers
  * unless they turned "Missed doses of other family members" off.
  */
@@ -91,7 +92,10 @@ export class FamilyLookup {
       const snaps = await db.getAll(...unknown.map((id) => db.doc(`users/${id}`)));
       snaps.forEach((s) => this.missedAlertPref.set(s.id, s.get("familyMissedDoseAlerts") !== false));
     }
-    return caregivers.filter((id) => id === member?.linkedUserId || this.missedAlertPref.get(id) !== false);
+    // The person's own account always gets the alert, even when it is a dependent (not in `caregivers`).
+    const ownId = member?.linkedUserId;
+    const others = caregivers.filter((id) => id !== ownId && this.missedAlertPref.get(id) !== false);
+    return ownId ? [ownId, ...others] : others;
   }
 }
 
@@ -117,7 +121,8 @@ export function doseTimesOnDay(med: DocumentData, dayStart: Date): number[] {
 }
 
 /** One list for every Gemini call. Newest first; each is tried in order. */
-export const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"];
+//export const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"];
+export const GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash"];
 
 export async function generateWithFallback(
   ai: GoogleGenAI,
@@ -127,7 +132,7 @@ export async function generateWithFallback(
   let lastError: unknown;
   for (const model of GEMINI_MODELS) {
     try {
-      return await ai.models.generateContent({
+      const res = await ai.models.generateContent({
         model,
         contents,
         config: {
@@ -135,10 +140,14 @@ export async function generateWithFallback(
           temperature: 0.2,
           maxOutputTokens: opts.maxOutputTokens ?? 1000,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          httpOptions: { timeout: opts.timeoutMs ?? 20_000 },
+          //httpOptions: { timeout: opts.timeoutMs ?? 20_000 },
+          httpOptions: { timeout: Math.max(10_000, opts.timeoutMs ?? 12_000) },
         },
       });
+      logger.info(`[Gemini] answered with ${model}`);
+      return res;
     } catch (e) {
+      logger.warn(`[Gemini] ${model} failed`, (e as Error)?.message);
       lastError = e;
     }
   }

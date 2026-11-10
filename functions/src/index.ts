@@ -4,7 +4,7 @@ import { DocumentReference, FieldValue, QueryDocumentSnapshot, Timestamp, Transa
 import { defineSecret } from "firebase-functions/params";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { createHash, randomInt } from "node:crypto";
-import { db, firstName, generateWithFallback, REGION } from "./common";
+import { DAY_MS, db, firstName, generateWithFallback, REGION } from "./common";
 import { lookupNames } from "./medicineNames";
 
 const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
@@ -499,8 +499,13 @@ export const revokeMemberAccess = onCall({ region: REGION }, async (request) => 
 
 /*AI medication purpose and side effects*/
 async function fetchLabel(name: string) {
-  const q = encodeURIComponent(`openfda.generic_name:"${name}" OR openfda.brand_name:"${name}" OR openfda.substance_name:"${name}"`);
-  const res = await fetch(`https://api.fda.gov/drug/label.json?search=${q}&limit=5`, {
+  // Quotes and backslashes would break out of the quoted search term.
+  const safe = name.replace(/["\\]/g, " ").trim();
+  if (!safe) return null;
+  const q = encodeURIComponent(`openfda.generic_name:"${safe}" OR openfda.brand_name:"${safe}" OR openfda.substance_name:"${safe}"`);
+  // Optional free key (OPENFDA_API_KEY) raises the rate limit.
+  const key = process.env.OPENFDA_API_KEY ? `&api_key=${encodeURIComponent(process.env.OPENFDA_API_KEY)}` : "";
+  const res = await fetch(`https://api.fda.gov/drug/label.json?search=${q}&limit=5${key}`, {
     signal: AbortSignal.timeout(15000),
   });
 
@@ -527,6 +532,8 @@ async function fetchLabel(name: string) {
   };
 }
 
+const INFO_CACHE_TTL_MS = 90 * DAY_MS;
+
 export const getMedicationInfo = onCall(
   {
     secrets: [GEMINI_API_KEY],
@@ -539,31 +546,32 @@ export const getMedicationInfo = onCall(
     if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.");
     const name = String(req.data?.name ?? "").trim();
     if (!name) throw new HttpsError("invalid-argument", "Medication name required.");
+    if (name.length > 100) throw new HttpsError("invalid-argument", "Medication name is too long.");
+
+    const cacheKey = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100);
+    const cacheRef = cacheKey ? db.doc(`medicationInfoCache/${cacheKey}`) : null;
+    const cached = cacheRef ? await cacheRef.get().catch(() => null) : null;
+    if (cached?.exists && Date.now() - (cached.get("generatedAt") as Timestamp).toMillis() < INFO_CACHE_TTL_MS) {
+      const c = cached.data()!;
+      return { found: true, purpose: c.purpose, sideEffects: c.sideEffects, source: c.source };
+    }
 
     // 1. Look up the label on openFDA (INN/local names are mapped to US names).
-    //console.log("[Medication AI] Starting openFDA request for", name);
-    //const fdaStart = Date.now();
-
     let label: Awaited<ReturnType<typeof fetchLabel>> = null;
     try {
       for (const candidate of lookupNames(name)) {
         label = await fetchLabel(candidate);
-        //console.log("[Medication AI] tried", candidate, "found:", !!label?.indications);
         if (label?.indications) break;
       }
     } catch (e) {
-      //console.error("[Medication AI] openFDA failed", e);
       throw new HttpsError("unavailable", "The drug label service is not responding.");
     }
 
-    //console.log(`[Medication AI] openFDA completed in ${Date.now() - fdaStart}ms`);
     if (!label?.indications) return { found: false }; // never let the model guess
 
     // 2. Summarise the label with Gemini.
     const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY.value() });
-    //console.log("[Medication AI] Starting Gemini request");
-    //const geminiStart = Date.now();
-
+    
     const prompt =
       `Using ONLY the label text below, write for a layperson (reading age ~12) about the medicine "${name}".\n` +
       `Return JSON: {"purpose": string (1-2 sentences), "sideEffects": string[] (max 6, common only, each a short plain phrase)}.\n` +
@@ -574,12 +582,11 @@ export const getMedicationInfo = onCall(
     try {
       out = await generateWithFallback(ai, prompt);
     } catch (e) {
-      //console.error("[Medication AI] all models failed", e);
       throw new HttpsError("unavailable", "The AI service is busy. Please try again in a minute.");
     }
     
     // 3. Parse the JSON.
-    let parsed: { purpose?: string; sideEffects?: string[] };
+    let parsed: { purpose?: unknown; sideEffects?: unknown };
     try {
       parsed = JSON.parse(out.text ?? "{}");
     } catch (e) {
@@ -587,7 +594,19 @@ export const getMedicationInfo = onCall(
       throw new HttpsError("internal", "The AI response could not be read.");
     }
 
-    return { found: true, ...parsed, source: "U.S. FDA drug label (openFDA)" };
+    // Check the shape and size before anything reaches the client or the cache.
+    const purpose = typeof parsed.purpose === "string" ? parsed.purpose.trim() : "";
+    if (!purpose || purpose.length > 600) throw new HttpsError("internal", "The AI response could not be read.");
+    const sideEffects = (Array.isArray(parsed.sideEffects) ? parsed.sideEffects : [])
+      .filter((x): x is string => typeof x === "string" && x.trim().length > 0 && x.length <= 120)
+      .map((x) => x.trim())
+      .slice(0, 6);
+    const source = "U.S. FDA drug label (openFDA)";
+
+    if (cacheRef) {
+      await cacheRef.set({ purpose, sideEffects, source, generatedAt: Timestamp.now() }).catch(() => undefined);
+    }
+    return { found: true, purpose, sideEffects, source };
   }
 );
 

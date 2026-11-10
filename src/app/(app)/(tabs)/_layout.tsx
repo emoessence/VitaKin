@@ -3,7 +3,7 @@ import { iconSize, layout, touchTarget } from "@/constants";
 import { useTheme } from "@/context/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
 import { Tabs, useRouter } from "expo-router";
-import { Pressable, View } from "react-native";
+import { Pressable } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -54,13 +54,9 @@ export default function TabsLayout() {
     </Pressable>
   );
 
-  // Persistent header actions from the wireframes: notifications and profile.
-  const headerActions = () => (
-    <View style={{ flexDirection: "row", alignItems: "center" }}>
-      {headerButton("notifications-outline", "Notifications", "/notifications")}
-      {headerButton("person-circle-outline", "Profile settings", "/profile")}
-    </View>
-  );
+  // Persistent header actions: notifications and profile.
+  const headerLeft = () => headerButton("notifications-outline", "Notifications", "/notifications");
+  const headerRight = () => headerButton("person-circle-outline", "Profile settings", "/profile");
 
   return (
     <Tabs
@@ -69,7 +65,9 @@ export default function TabsLayout() {
         headerStyle: { backgroundColor: colors.background },
         headerTitleStyle: { color: colors.textPrimary, fontSize: type.h3.fontSize, fontWeight: "600" },
         headerShadowVisible: false,
-        headerRight: headerActions,
+        headerTitleAlign: "center",   // keeps the title between the two buttons on Android too
+        headerLeft,
+        headerRight,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textSecondary,
         tabBarLabelStyle: { fontSize: type.caption.fontSize, fontWeight: "600" },

@@ -66,11 +66,6 @@ service cloud.firestore {
     }
 
     // Shared read/create/update checks for member-scoped data
-    /*function canReadData() {
-      return isCaregiver(resource.data.familyId)
-        || (isFamilyMember(resource.data.familyId)
-            && isOwnProfile(resource.data.memberId));
-    }*/
     function canReadAsCaregiver() {
       return isCaregiver(resource.data.familyId);
     }
@@ -86,6 +81,41 @@ service cloud.firestore {
     }
     function canDeleteData() {
       return canAccessMember(resource.data.familyId, resource.data.memberId);
+    }
+
+    // Plausible ranges. These catch typos and bypasses, not medical judgement.
+    // Keep in step with LIMITS in src/services/healthService.ts.
+    function validReading(d) {
+      return (d.type == 'bloodPressure'
+        && d.systolic is number && d.diastolic is number
+        && d.systolic >= 50 && d.systolic <= 300
+        && d.diastolic >= 30 && d.diastolic <= 200
+        && d.systolic > d.diastolic)
+          || (d.type == 'heartRate'
+        && d.value is number && d.value >= 20 && d.value <= 300)
+          || (d.type == 'bloodGlucose'
+        && d.value is number
+        && ((d.unit == 'mmol/L' && d.value >= 0.5 && d.value <= 60)
+                  || (d.unit == 'mg/dL' && d.value >= 10 && d.value <= 1080)));
+    }
+
+    // Keep in step with MAX_AMOUNT_PER_DOSE in src/utils/medication.ts.
+    function maxPerDose(unit) {
+      return unit in ['tablet', 'tablets', 'capsule', 'capsules', 'puff', 'puffs'] ? 20
+          : unit in ['drop', 'drops'] ? 50
+          : unit == 'ml' ? 100
+          : unit in ['unit', 'units'] ? 500
+          : unit in ['patch', 'patches'] ? 5
+          : 0;
+    }
+
+    // Dosage is stored as "<number> <unit>", for example "2 tablets" (see formatDose).
+    function validDosage(s) {
+      let parts = s.split(' ');
+      return parts.size() == 2
+        && parts[0].matches('^[0-9]+(\\.[0-9]+)?$')
+        && float(parts[0]) > 0
+        && float(parts[0]) <= maxPerDose(parts[1]);
     }
 
     // ------------------------------------------------------------------
@@ -132,7 +162,8 @@ service cloud.firestore {
       allow update: if isGroupCreator(resource.data.familyId)
                     && request.resource.data.familyId == resource.data.familyId
                     && request.resource.data.userId == resource.data.userId
-                    && request.resource.data.accessRole in ['caregiver', 'dependent'];
+                    && request.resource.data.accessRole in ['caregiver', 'dependent']
+                    && resource.data.userId != request.auth.uid;
 
       // Creator can revoke others but not remove their own access
       allow delete: if isGroupCreator(resource.data.familyId)
@@ -164,7 +195,10 @@ service cloud.firestore {
                     && (isCaregiver(resource.data.familyId)
                         || resource.data.get('linkedUserId', null) == request.auth.uid)
                     && !request.resource.data.diff(resource.data).affectedKeys()
-                        .hasAny(['familyId', 'linkedUserId', 'linkStatus', 'memberId']);
+                        .hasAny(['familyId', 'linkedUserId', 'linkStatus', 'memberId'])
+                    && (resource.data.get('linkedUserId', null) == null
+                        || resource.data.get('linkedUserId', null) == request.auth.uid
+                        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['relationship']));
 
       allow delete: if false;
     
@@ -179,12 +213,16 @@ service cloud.firestore {
       allow read: if canReadAsOwner();
 
       allow create: if canCreateData()
-                    && request.resource.data.hasDoseHistory == false;
+                    && request.resource.data.hasDoseHistory == false
+                    && validDosage(request.resource.data.dosage);
 
-      // hasDoseHistory can go false -> true but never back
       allow update: if canUpdateData()
                     && !(resource.data.hasDoseHistory == true
-                         && request.resource.data.hasDoseHistory == false);
+                        && request.resource.data.hasDoseHistory == false)
+                    // Only re-check the dosage when it changes, so older entries such as "500mg"
+                    // can still be stopped or have their dose history flag updated.
+                    && (request.resource.data.dosage == resource.data.dosage
+                        || validDosage(request.resource.data.dosage));
 
       // Medications with dose history can only be stopped, not deleted
       allow delete: if canDeleteData()
@@ -199,8 +237,11 @@ service cloud.firestore {
 
         allow create: if canCreateData()
                       && request.resource.data.medicationId == medicationId
-                      && getAfter(/databases/$(database)/documents/medications/$(medicationId))
-                           .data.hasDoseHistory == true;
+                      && request.resource.data.logId == logId
+                      && logId == medicationId + '_' + string(request.resource.data.scheduledTime.toMillis())
+                      && get(/databases/$(database)/documents/medications/$(medicationId)).data.familyId == request.resource.data.familyId
+                      && get(/databases/$(database)/documents/medications/$(medicationId)).data.memberId == request.resource.data.memberId
+                      && getAfter(/databases/$(database)/documents/medications/$(medicationId)).data.hasDoseHistory == true;
         allow update: if canUpdateData();
         allow delete: if false;
       }
@@ -242,10 +283,11 @@ service cloud.firestore {
       //allow read: if canReadData();
       allow read: if canReadAsCaregiver();
       allow read: if canReadAsOwner();
-      allow create: if canCreateData();
+      allow create: if canCreateData() && validReading(request.resource.data);
       allow update: if canUpdateData()
                     && isToday(resource.data.recordedAt)
-                    && isToday(request.resource.data.recordedAt);
+                    && isToday(request.resource.data.recordedAt)
+                    && validReading(request.resource.data);
       allow delete: if canDeleteData()
                     && isToday(resource.data.recordedAt);
     }

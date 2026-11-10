@@ -2,6 +2,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -159,6 +160,16 @@ export async function updateMedication(
   }
   if (updates.schedule) validateSchedule(updates.schedule);
 
+  // AI info (FR5) describes one medicine. If the name changes, it no longer applies.
+  let clearAiInfo = false;
+  if (updates.name !== undefined) {
+    const current = await getMedication(medicationId);
+    clearAiInfo =
+      !!current &&
+      current.name.trim().toLowerCase() !== updates.name.trim().toLowerCase() &&
+      !!(current.purpose || current.sideEffects || current.aiSource);
+  }
+
   await updateDoc(
     doc(db, COLLECTIONS.medications, medicationId),
     stripUndefined({
@@ -175,6 +186,14 @@ export async function updateMedication(
       endDate: updates.endDate ? Timestamp.fromDate(updates.endDate) : undefined,
     })
   );
+  if (clearAiInfo) {
+    await updateDoc(doc(db, COLLECTIONS.medications, medicationId), {
+      purpose: deleteField(),
+      sideEffects: deleteField(),
+      aiSource: deleteField(),
+      aiInfoGeneratedAt: deleteField(),
+    });
+  }
 }
 
 /** Stops a medication and records today as its end date. History is kept. */

@@ -35,7 +35,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       highContrast: !!pref?.highContrast,
       reducedMotion: !!pref?.reducedMotion,
     }),
-    [pref?.highContrast, pref?.textSize, pref?.textSize, pref?.reducedMotion],
+    [pref?.highContrast, pref?.textSize, pref?.reducedMotion],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

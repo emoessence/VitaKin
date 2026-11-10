@@ -148,3 +148,14 @@ export function dosesScheduledToday(med: Medication, now: Date): Date[] {
     .map((time) => timeStringToDate(time, now))
     .filter((date) => date.getTime() >= earliest);
 }
+
+/** Largest amount accepted per dose. Catches typos such as 9999 tablets; it is not dosing advice. */
+export const MAX_AMOUNT_PER_DOSE: Record<DoseUnit, number> = {
+  tablet: 20,
+  capsule: 20,
+  puff: 20,
+  drop: 50,
+  ml: 100,
+  unit: 500,
+  patch: 5,
+};
