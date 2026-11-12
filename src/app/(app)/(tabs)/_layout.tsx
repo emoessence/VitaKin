@@ -77,6 +77,7 @@ export default function TabsLayout() {
           height: layout.bottomNavHeight + insets.bottom,
           paddingTop: 4,
         },
+        tabBarAllowFontScaling: false,
         tabBarItemStyle: { minHeight: touchTarget.min },
         animation: reducedMotion ? "none" : "fade",
       }}

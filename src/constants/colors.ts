@@ -88,7 +88,7 @@ export const lightColors: ColorPalette = {
 export const highContrastColors: ColorPalette = {
   primary: "#1F2640",
   primaryPressed: "#000F40",
-  primarySoft: "#FFFFFF",
+  primarySoft: "#D9D9D9",
   onPrimary: "#FFFFFF",
 
   field: "#FFFFFF",

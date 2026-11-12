@@ -28,7 +28,7 @@ export function TextField({
   onBlur,
   ...rest
 }: Props) {
-  const { colors, type } = useTheme();
+  const { colors, type, maxFontScale } = useTheme();
   const [hidden, setHidden] = useState(true);
   const [focused, setFocused] = useState(false);
   const pill = variant === "pill";
@@ -63,7 +63,7 @@ export function TextField({
           style={[styles.input, { color: colors.textPrimary, fontSize: type.body.fontSize }]}
           placeholderTextColor={colors.placeholder}
           secureTextEntry={isPassword && hidden}
-          maxFontSizeMultiplier={1.4}
+          maxFontSizeMultiplier={maxFontScale}
           accessibilityLabel={error ? `${label}. Error: ${error}` : label}
           accessibilityHint={helper}
           onFocus={(e) => {

@@ -8,6 +8,7 @@
  */
 import { Platform, TextStyle } from 'react-native';
 
+/** Legacy three-step preference. Still read for users who saved it before the slider existed. */
 export type TextSizePreference = 'default' | 'large' | 'extraLarge';
 
 export const TEXT_SCALE: Record<TextSizePreference, number> = {
@@ -15,6 +16,36 @@ export const TEXT_SCALE: Record<TextSizePreference, number> = {
   large: 1.25,
   extraLarge: 1.5,
 };
+
+/** In-app text size slider: 100% to 200% in 5% steps. */
+export const TEXT_SCALE_MIN = 1;
+export const TEXT_SCALE_MAX = 2;
+export const TEXT_SCALE_STEP = 0.05;
+
+/**
+ * Largest TOTAL text scale (in-app slider x phone Text Size setting) the layouts are designed for.
+ * WCAG 1.4.4 requires text to resize to 200% without loss of content.
+ */
+export const TEXT_TOTAL_MAX = 2;
+
+export const clampTextScale = (n: number): number => {
+  const stepped = Math.round(n / TEXT_SCALE_STEP) * TEXT_SCALE_STEP;
+  return Math.round(Math.min(TEXT_SCALE_MAX, Math.max(TEXT_SCALE_MIN, stepped)) * 100) / 100;
+};
+
+/** New numeric preference wins; otherwise fall back to the old three-step one. */
+export function resolveTextScale(pref?: { textScale?: number; textSize?: TextSizePreference }): number {
+  if (typeof pref?.textScale === 'number' && Number.isFinite(pref.textScale)) {
+    return clampTextScale(pref.textScale);
+  }
+  return TEXT_SCALE[pref?.textSize ?? 'default'];
+}
+
+/**
+ * Value for Text's maxFontSizeMultiplier. The in-app scale is already in the font size,
+ * so only the phone's own setting is capped here, keeping the total at TEXT_TOTAL_MAX.
+ */
+export const maxFontScaleFor = (appScale: number): number => Math.max(1, TEXT_TOTAL_MAX / appScale);
 
 export type TypographyVariant =
   | 'display'
@@ -50,10 +81,11 @@ const base: Record<
   button: { fontSize: 16, lineHeightRatio: 1.25, fontWeight: '600' },
 };
 
+/** Accepts a numeric scale (1 to 2) or a legacy size name. */
 export const getTypography = (
-  size: TextSizePreference = 'default',
+  size: TextSizePreference | number = 'default',
 ): Record<TypographyVariant, TextStyle> => {
-  const scale = TEXT_SCALE[size];
+  const scale = typeof size === 'number' ? size : TEXT_SCALE[size];
   const styles = {} as Record<TypographyVariant, TextStyle>;
   (Object.keys(base) as TypographyVariant[]).forEach((variant) => {
     const { fontSize, lineHeightRatio, fontWeight } = base[variant];

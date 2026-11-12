@@ -11,11 +11,11 @@ interface Props extends TextProps {
 }
 
 export function AppText({ variant = "body", color = "textPrimary", header, style, ...rest }: Props) {
-  const { colors, type } = useTheme();
+  const { colors, type, maxFontScale } = useTheme();
   return (
     <Text
       accessibilityRole={header ? "header" : undefined}
-      maxFontSizeMultiplier={1.4}
+      maxFontSizeMultiplier={maxFontScale}
       style={[type[variant], { color: colors[color] }, style]}
       {...rest}
     />

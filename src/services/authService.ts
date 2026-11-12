@@ -1,4 +1,4 @@
-//authService.ts
+//src/services/authService.ts
 import {
   createUserWithEmailAndPassword,
   EmailAuthProvider,
@@ -29,8 +29,7 @@ import { auth, db } from "./firebaseConfig";
 import { COLLECTIONS } from "./serviceUtils";
 
 export const DEFAULT_ACCESSIBILITY_PREFERENCE: AccessibilityPreference = {
-  //largeText: false,
-  textSize: "default",
+  textScale: 1,
   highContrast: false,
   reducedMotion: false,
   screenReaderOptimized: false,
@@ -119,22 +118,12 @@ export async function getUserProfile(userId: string): Promise<User | null> {
   return snap.exists() ? (snap.data() as User) : null;
 }
 
-/** FR16: notification preference. */
-export async function updateNotificationPreference(
-  userId: string,
-  enabled: boolean
-): Promise<void> {
-  await updateDoc(doc(db, COLLECTIONS.users, userId), {
-    notificationPreference: enabled,
-  });
-}
-
 /** FR15/FR16: update one or more accessibility settings without overwriting the rest. */
 export async function updateAccessibilityPreference(
   userId: string,
   changes: Partial<AccessibilityPreference>
 ): Promise<void> {
-  const updates: Record<string, boolean | string> = {};
+  const updates: Record<string, boolean | string | number> = {};
   for (const [key, value] of Object.entries(changes)) {
     if (value !== undefined) {
       updates[`accessibilityPreference.${key}`] = value;
@@ -145,7 +134,7 @@ export async function updateAccessibilityPreference(
 }
 
 /** FR16: update notification settings without overwriting the rest of the user document. */
-export async function updateNotificationPreferences(
+export async function updateNotificationPreference(
   userId: string,
   changes: NotificationPreferenceChanges
 ): Promise<void> {

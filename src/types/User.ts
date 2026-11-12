@@ -20,4 +20,5 @@ export interface AccessibilityPreference {
   highContrast: boolean;
   reducedMotion: boolean;
   screenReaderOptimized: boolean;
+  textScale?: number; // 1 to 2
 }
