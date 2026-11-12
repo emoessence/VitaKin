@@ -12,12 +12,21 @@ import { useTheme } from "@/context/ThemeContext";
 import { useFocusLoad } from "@/hooks/useFocusLoad";
 import { getTodaysAppointments } from "@/services/appointmentService";
 import { FamilyContext, getFamilyMembers } from "@/services/familyService";
+import { getLatestHealthRecord } from "@/services/healthService";
 import { getDoseLogs, getMedicationsForFamily, getMedicationsForMember } from "@/services/medicationService";
 import { fetchSuggestions, type Suggestion } from "@/services/suggestionService";
 import type { FamilyMember } from "@/types/FamilyMember";
+import type { HealthRecord } from "@/types/HealthRecord";
 import type { MedicationDoseLog } from "@/types/Medication";
-import { formatTimeOfDay } from "@/utils/date";
+import { formatTimeOfDay, formatTimeOfDayMYT } from "@/utils/date";
 import { firstName } from "@/utils/family";
+import {
+  classifyReading,
+  formatReading,
+  formatReadingTime,
+  INDICATOR_LABELS,
+  INDICATOR_ORDER,
+} from "@/utils/health";
 import { dosesScheduledToday, MISSED_GRACE_MS } from "@/utils/medication";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -25,6 +34,8 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 /** Home only previews suggestions; the Appointment tab has the full list and the Accept / Dismiss buttons. */
 const MAX_HOME_SUGGESTIONS = 3;
+/** A flagged reading only counts as "needs attention" on Home for this long. Older ones stay on the Health tab. */
+const HEALTH_ALERT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface HomeItem {
   key: string;
@@ -38,6 +49,7 @@ interface HomeItem {
 interface HomeData {
   members: FamilyMember[];
   attention: HomeItem[];
+  healthAttention: HealthRecord[];
   today: HomeItem[];
   suggestions: Suggestion[];
 }
@@ -48,7 +60,7 @@ interface QuickActionProps {
   onPress: () => void;
 }
 
-const EMPTY: HomeData = { members: [], attention: [], today: [], suggestions: [] };
+const EMPTY: HomeData = { members: [], attention: [], healthAttention: [], today: [], suggestions: [] };
 
 /** Most urgent first: Overdue, Due now, then This month. */
 const SUGGESTION_RANK: Record<string, number> = { Overdue: 0, "Due now": 1, "This month": 2 };
@@ -161,14 +173,27 @@ async function loadHome(ctx: FamilyContext | null): Promise<HomeData> {
 
   const sortedSuggestions = [...suggestions].sort((a, b) => suggestionRank(a) - suggestionRank(b));
 
-  return { members: sortedMembers, attention, today, suggestions: sortedSuggestions };
+  // Latest reading per person per indicator. A failed lookup must not hide the rest of Home.
+  const since = Date.now() - HEALTH_ALERT_WINDOW_MS;
+  const latest = await Promise.all(
+    members.flatMap((m) =>
+      INDICATOR_ORDER.map((type) => getLatestHealthRecord(familyId, m.memberId, type).catch(() => null))
+    )
+  );
+  const healthAttention = latest
+    .filter(
+      (r): r is HealthRecord =>
+        r !== null && r.recordedAt.toMillis() >= since && classifyReading(r).level === "attention"
+    )
+    .sort((a, b) => b.recordedAt.toMillis() - a.recordedAt.toMillis());
+
+  return { members: sortedMembers, attention, healthAttention, today, suggestions: sortedSuggestions };
 }
 
 export default function HomeScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const { familyContext } = useAuth();
-  //const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const familyId = familyContext?.family.familyId;
   const ownId = familyContext?.ownMember?.memberId;
@@ -190,6 +215,8 @@ export default function HomeScreen() {
   const allSuggestions = visible(home.suggestions);
   const shownSuggestions = allSuggestions.slice(0, MAX_HOME_SUGGESTIONS);
   const moreSuggestions = allSuggestions.length - shownSuggestions.length;
+  const healthAttention = visible(home.healthAttention);
+  const needsAttention = attention.length + healthAttention.length;
 
   const selectedMember = home.members.find((m) => m.memberId === selectedId);
 
@@ -254,7 +281,7 @@ export default function HomeScreen() {
         </>
       ) : (
         <>
-          {attention.length > 0 && (
+          {needsAttention > 0 && (
             <View style={styles.section}>
               <View style={styles.headerRow}>
                 <Ionicons
@@ -279,6 +306,19 @@ export default function HomeScreen() {
                   accessibilityHint="Opens Medication"
                 />
               ))}
+              {healthAttention.map((r) => (
+                <ScheduleCard
+                  key={r.recordId}
+                  tone="warning"
+                  icon="heart-outline"
+                  title={`Attention · ${INDICATOR_LABELS[r.type]}`}
+                  subtitle={withWho(r.memberId, `${formatReading(r)} · ${formatReadingTime(r)}`)}
+                  onPress={() =>
+                    router.push({ pathname: "/health-detail", params: { memberId: r.memberId, type: r.type } })
+                  }
+                  accessibilityHint="Opens the trend and recent readings"
+                />
+              ))}
             </View>
           )}
 
@@ -288,14 +328,14 @@ export default function HomeScreen() {
             </AppText>
             {today.length === 0 ? (
               <AppText color="textSecondary">
-                {attention.length > 0 ? "Nothing else is scheduled for today." : "Nothing is scheduled for today."}
+                {needsAttention > 0 ? "Nothing else is scheduled for today." : "Nothing is scheduled for today."}
               </AppText>
             ) : (
               today.map((item) => (
                 <ScheduleCard
                   key={item.key}
                   icon={item.kind === "dose" ? "medkit-outline" : "calendar-outline"}
-                  title={formatTimeOfDay(item.time)}
+                  title={formatTimeOfDayMYT(item.time)}
                   subtitle={withWho(item.memberId, item.text)}
                   onPress={() => router.push(item.kind === "dose" ? "/medication" : "/appointment")}
                   accessibilityHint={item.kind === "dose" ? "Opens Medication" : "Opens Appointment"}
@@ -328,7 +368,6 @@ export default function HomeScreen() {
                   key={s.key}
                   icon={s.type === "vaccination" ? "medkit-outline" : "calendar-outline"}
                   title={withWho(s.memberId, s.title)}
-                  //subtitle={s.when === "Due now" ? undefined : s.when}
                   onPress={() => router.push("/appointment")}
                   accessibilityHint="AI-assisted suggestion. Opens Appointment, where you can accept or dismiss it"
                 />

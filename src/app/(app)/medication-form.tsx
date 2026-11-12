@@ -15,7 +15,7 @@ import { createMedication, getMedication, updateMedication } from "@/services/me
 import { replaceMedicationReminders } from "@/services/reminderService";
 import type { FamilyMember } from "@/types/FamilyMember";
 import type { Medication, MedicationForm } from "@/types/Medication";
-import { dateToTimeString, timeStringToDate } from "@/utils/date";
+import { dateToTimeString, localDateToMytDayStart, mytDayStartToLocalDate, timeStringToDate } from "@/utils/date";
 import { getServiceErrorMessage } from "@/utils/family";
 import {
   defaultTimes,
@@ -128,25 +128,21 @@ export default function MedicationFormScreen() {
           setExisting(med);
           setMemberId(med.memberId);
           setName(med.name);
-          //setDosage(med.dosage);
           setForm(medForm);
           if (parsed && UNITS_BY_FORM[medForm].includes(parsed.unit)) {
             setAmount(parsed.amount);
             setUnit(parsed.unit);
             setStrength(med.strength ?? "");
           } else {
-            // Older entry such as "500mg": that is a strength, not an amount per dose.
             // Leave the amount empty so the person confirms what they actually take each time.
             setAmount("");
             setUnit(UNITS_BY_FORM[medForm][0]);
             setStrength(med.strength ?? med.dosage);
           }
-          //setAmount(parsed?.amount ?? "");
-          //setUnit(parsed?.unit ?? UNITS_BY_FORM[med.form ?? "tablet"][0]);
           setFrequency(frequencyFromCount(sorted.length));
           setTimes(sorted.slice(0, 4).map((t) => timeStringToDate(t)));
           setFood(med.instructions ?? null);
-          setStartDate(med.startDate.toDate());
+          setStartDate(mytDayStartToLocalDate(med.startDate.toDate()))
           setNotes(med.notes ?? "");
         }
       } catch {
@@ -210,8 +206,6 @@ export default function MedicationFormScreen() {
     const next: Record<string, string | undefined> = {
       member: memberId ? undefined : "Choose who this is for.",
       name: validateName(name) ? "Enter the medication name." : undefined,
-      //dosage: dosage.trim() ? undefined : "Enter the dosage, like 500mg.",
-      //dosage: Number.isFinite(amountNumber) && amountNumber > 0 ? undefined : "Enter an amount, like 1 or 500.",
       dosage: amountValid
         ? undefined
         : amountNumber > MAX_AMOUNT_PER_DOSE[unit]
@@ -235,6 +229,8 @@ export default function MedicationFormScreen() {
       ...(existing?.schedule.daysOfWeek ? { daysOfWeek: existing.schedule.daysOfWeek } : {}),
     };
 
+    const startAt = localDateToMytDayStart(startDate);
+
     setSaving(true);
     try {
       let remindersFailed = false;
@@ -247,7 +243,7 @@ export default function MedicationFormScreen() {
           instructions: food ?? "",
           notes,
           schedule,
-          startDate,
+          startDate: startAt,
         });
         const updated = await getMedication(existing.medicationId);
         if (updated) {
@@ -266,7 +262,7 @@ export default function MedicationFormScreen() {
           instructions: food ?? undefined,
           notes,
           schedule,
-          startDate,
+          startDate: startAt,
         });
         await replaceMedicationReminders(created).catch(() => {
           remindersFailed = true;

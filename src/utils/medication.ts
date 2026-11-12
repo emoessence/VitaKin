@@ -1,7 +1,7 @@
 //src/utils/medication.ts
 import type { Option } from "@/components/OptionGroup";
 import type { Medication, MedicationForm, MedicationSchedule } from "@/types/Medication";
-import { formatTimeOfDay, timeStringToDate } from "@/utils/date";
+import { formatTimeOfDay, mytDayStart, mytTimeOnDay, mytWeekday, timeStringToDate } from "@/utils/date";
 
 export const FORM_OPTIONS: Option<MedicationForm>[] = [
   { value: "tablet", label: "Tablet" },
@@ -135,18 +135,16 @@ export function describeMedicationLine(
 
 /** Dose times on `now`'s day, honouring the medication's weekdays, start date and end date. */
 export function dosesScheduledToday(med: Medication, now: Date): Date[] {
-  const dayStart = new Date(now);
-  dayStart.setHours(0, 0, 0, 0);
-  if (med.endDate && med.endDate.toDate().getTime() < dayStart.getTime()) return [];
+  const dayStart = mytDayStart(now);
+  if (med.endDate && med.endDate.toMillis() < dayStart.getTime()) return [];
 
   const days = med.schedule.daysOfWeek;
-  if (days && days.length > 0 && !days.includes(now.getDay())) return [];
+  if (days && days.length > 0 && !days.includes(mytWeekday(now))) return [];
 
-  // Same rule as the missed-dose Cloud Function: nothing before the medication was added.
-  const earliest = Math.max(med.startDate.toDate().getTime(), med.createdAt.toMillis());
+  const earliest = Math.max(med.startDate.toMillis(), med.createdAt.toMillis());
   return med.schedule.times
-    .map((time) => timeStringToDate(time, now))
-    .filter((date) => date.getTime() >= earliest);
+    .map((t) => mytTimeOnDay(t, now))
+    .filter((d) => d.getTime() >= earliest);
 }
 
 /** Largest amount accepted per dose. Catches typos such as 9999 tablets; it is not dosing advice. */

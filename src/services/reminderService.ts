@@ -1,21 +1,22 @@
-//reminderService.ts
+//src/services/reminderService.ts
 import {
-    collection,
-    doc,
-    getDocs,
-    query,
-    Timestamp,
-    updateDoc,
-    where,
-    writeBatch,
+  collection,
+  doc,
+  getDocs,
+  query,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
 } from "firebase/firestore";
 import { Appointment } from "../types/Appointment";
 import { Medication } from "../types/Medication";
 import {
-    Reminder,
-    ReminderEntityType,
-    ReminderFrequency,
+  Reminder,
+  ReminderEntityType,
+  ReminderFrequency,
 } from "../types/Reminder";
+import { DAY_MS, mytTimeOnDay, mytWeekday } from "../utils/date";
 import { db } from "./firebaseConfig";
 import { COLLECTIONS, stripUndefined } from "./serviceUtils";
 
@@ -42,21 +43,14 @@ function newReminderId(): string {
  * Next occurrence of an "HH:mm" time (device local time).
  * dayOfWeek null = next daily occurrence; 0-6 = next such weekday.
  */
-function nextOccurrence(
-  time: string,
-  dayOfWeek: number | null,
-  from: Date
-): Date {
-  const [hours, minutes] = time.split(":").map(Number);
-  const date = new Date(from);
-  date.setHours(hours, minutes, 0, 0);
-
+function nextOccurrence(time: string, dayOfWeek: number | null, from: Date): Date {
+  const date = mytTimeOnDay(time, from);
   if (dayOfWeek === null) {
-    if (date.getTime() <= from.getTime()) date.setDate(date.getDate() + 1);
+    if (date.getTime() <= from.getTime()) date.setTime(date.getTime() + DAY_MS);
     return date;
   }
-  date.setDate(date.getDate() + ((dayOfWeek - date.getDay() + 7) % 7));
-  if (date.getTime() <= from.getTime()) date.setDate(date.getDate() + 7);
+  date.setTime(date.getTime() + ((dayOfWeek - mytWeekday(from) + 7) % 7) * DAY_MS);
+  if (date.getTime() <= from.getTime()) date.setTime(date.getTime() + 7 * DAY_MS);
   return date;
 }
 

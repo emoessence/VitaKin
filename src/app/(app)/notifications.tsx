@@ -18,7 +18,7 @@ import {
 } from "@/services/medicationService";
 import type { FamilyMember } from "@/types/FamilyMember";
 import type { MedicationDoseLog } from "@/types/Medication";
-import { formatTimeOfDay } from "@/utils/date";
+import { DAY_MS, formatTimeOfDay } from "@/utils/date";
 import { firstName } from "@/utils/family";
 import { dosesScheduledToday, MISSED_GRACE_MS } from "@/utils/medication";
 import { Ionicons } from "@expo/vector-icons";
@@ -114,10 +114,8 @@ async function loadNotifications(ctx: FamilyContext | null, seenAt: number, incl
   medications.forEach((med, index) => {
     if (!includeOthersMissed && med.memberId !== ownId) return;
 
-    const createdAt = med.createdAt.toMillis();
     for (let back = 0; back < LOOKBACK_DAYS; back++) {
-      const day = new Date(now);
-      day.setDate(day.getDate() - back);
+      const day = new Date(now.getTime() - back * DAY_MS);
       for (const time of dosesScheduledToday(med, day)) {
         if (now.getTime() - time.getTime() <= MISSED_GRACE_MS) continue; // not missed (yet)
         const log = logsPerMedication[index].find((l) => l.scheduledTime.toMillis() === time.getTime());

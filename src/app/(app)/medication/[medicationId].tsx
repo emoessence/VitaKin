@@ -23,7 +23,7 @@ import {
 import { deleteRemindersForEntity } from "@/services/reminderService";
 import type { FamilyMember } from "@/types/FamilyMember";
 import type { DoseStatus, MedicationDoseLog } from "@/types/Medication";
-import { formatDateShort, formatDayLabel, formatTimeOfDay } from "@/utils/date";
+import { formatDateShort, formatDayLabel, formatTimeOfDayMYT } from "@/utils/date";
 import { getServiceErrorMessage } from "@/utils/family";
 import { describeMedicationLine, describeSchedule } from "@/utils/medication";
 import { Ionicons } from "@expo/vector-icons";
@@ -65,9 +65,9 @@ function HistoryRow({ log }: { log: MedicationDoseLog }) {
   const color = log.status === "taken" ? colors.success : log.status === "missed" ? colors.error : colors.textSecondary;
   const when = log.scheduledTime.toDate();
   return (
-    <View style={styles.row} accessible accessibilityLabel={`${label}, ${formatDayLabel(when)}, ${formatTimeOfDay(when)}`}>
+    <View style={styles.row} accessible accessibilityLabel={`${label}, ${formatDayLabel(when)}, ${formatTimeOfDayMYT(when)}`}>
       <Ionicons name={icon} size={iconSize.md} color={color} />
-      <AppText style={styles.flex}>{`${label} — ${formatDayLabel(when)}, ${formatTimeOfDay(when)}`}</AppText>
+      <AppText style={styles.flex}>{`${label} — ${formatDayLabel(when)}, ${formatTimeOfDayMYT(when)}`}</AppText>
     </View>
   );
 }
