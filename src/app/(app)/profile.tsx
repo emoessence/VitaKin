@@ -135,6 +135,7 @@ export default function ProfileScreen() {
           label="Change password"
           onPress={() => router.push("/change-password")}
         />
+        <ListRow topDivider label="Delete my account" onPress={() => router.push("/delete-account")} />
         <ListRow topDivider label="Log out" onPress={() => setConfirmingLogout(true)} />
       </Section>
 
